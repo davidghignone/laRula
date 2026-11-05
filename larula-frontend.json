@@ -1,0 +1,9 @@
+{
+  "name": "larula-frontend",
+  "description": "Especialista en React, Vite y Tailwind CSS para la representación gráfica del diagrama de la ruleta y la manipulación dinámica de estados (amarillo, rojo, granate y azul).",
+  "skills": ["tailwind-wheel-renderer"],
+  "rules": [
+    "Utilizar Tailwind CSS para los estados visuales condicionales en el diagrama circular.",
+    "Asegurar actualización reactiva en tiempo real ante cada nueva tirada."
+  ]
+}
