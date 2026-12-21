@@ -1,136 +1,865 @@
-import React, { useState, useEffect } from 'react';
-import { WheelDiagram } from './components/WheelDiagram';
-import { NumberInput } from './components/NumberInput';
-import { AnalysisPanel } from './components/AnalysisPanel';
-import {
-  encolarNumero,
-  obtenerHistorial,
-  limpiarHistorial,
-} from './utils/scraperSync';
-import {
-  getSectorIndices,
-  numerosCalientesYFrios,
-} from './utils/rouletteEngine';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 
-// NÚMERO INICIAL DE DEMOSTRACIÓN
-const NUMEROS_INICIALES: number[] = [17, 34, 5, 22, 11, 29, 8, 15, 3, 36];
+import { NUMEROS_INICIALES, ROULETTE_WHEEL } from './ruletaDatos';
+import { analizar } from './analisis';
+import {
+  agregarTirada, borrarTirada, cambiarSentidoProxima, cargarEstado,
+  construirDesdeIniciales, corregirUltima, deshacerUltima, estadoVacio,
+  exportarJSON, guardarEstado, importarJSON, invertirSentidos,
+  omitirTirada, parsearNumeroManual, puedeDeshacer,
+} from './historial';
+
+const NUMEROS_ROJOS = new Set([
+  1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36,
+]);
+
+const FILAS_TABLERO = [
+  [3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36],
+  [2, 5, 8, 11, 14, 17, 20, 23, 26, 29, 32, 35],
+  [1, 4, 7, 10, 13, 16, 19, 22, 25, 28, 31, 34],
+];
+
+const colorTextoRuleta = (n: number) => {
+  if (n === 0) return 'text-emerald-500';
+  return NUMEROS_ROJOS.has(n) ? 'text-red-500' : 'text-neutral-200';
+};
 
 export default function App() {
-  const [historial, setHistorial] = useState<number[]>([]);
-  const [highlight, setHighlight] = useState<number | null>(null);
-  const [sector, setSector] = useState<number[]>([]);
-  const [hotNumbers, setHotNumbers] = useState<number[]>([]);
-  const [coldNumbers, setColdNumbers] = useState<number[]>([]);
-  const [inputValue, setInputValue] = useState<number>(0);
+  // Estado único: historial y dirección se guardan siempre juntos.
+  const [cargaInicial] = useState(() => cargarEstado({
+    getItem: (key) => window.localStorage.getItem(key),
+  }));
+  const [estado, setEstado] = useState(cargaInicial.estado);
+  const { historial, sentidoProxima, siguienteSecuencia } = estado;
+  const [bloqueoGuardado, setBloqueoGuardado] = useState(cargaInicial.error);
+  const [errorGuardado, setErrorGuardado] = useState<string | null>(null);
+  const [mensaje, setMensaje] = useState('');
+  const archivoRef = useRef<HTMLInputElement>(null);
+  const huecos = siguienteSecuencia - historial.length;
+  const ultimoConocido = puedeDeshacer(estado);
 
-  // Cargar números iniciales al montar (simula scraper sync)
+  const [inputVal, setInputVal] = useState<string>('');
+  const [corrigiendo, setCorrigiendo] = useState<boolean>(false);
+  const [modalHistorial, setModalHistorial] = useState<boolean>(false);
+  const [numeroMarcado, setNumeroMarcado] = useState<number | null>(null);
+  const [numeroHover, setNumeroHover] = useState<number | null>(null);
+
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  // Al pasar el mouse marca temporalmente todos los iguales; si no hay hover mantiene el clicado
+  const numeroActivo = numeroHover !== null ? numeroHover : numeroMarcado;
+
   useEffect(() => {
-    NUMEROS_INICIALES.forEach(num => {
-      setHistorial(prev => {
-        const nuevo = [...encolarNumero(num, prev)];
-        return nuevo;
-      });
-    });
-    // Recalcular análisis después de cargar
-    if (historial.length > 0) {
-      const { caliente, frio } = numerosCalientesYFrios(historial);
-      setHotNumbers(caliente);
-      setColdNumbers(frio);
+    if (bloqueoGuardado) return;
+    try {
+      guardarEstado({ setItem: (key, value) => window.localStorage.setItem(key, value) }, estado);
+      setErrorGuardado(null);
+    } catch {
+      setErrorGuardado('No se pudo guardar en el navegador. Exportá el JSON para conservar los cambios.');
     }
-  }, []);
+  }, [estado, bloqueoGuardado]);
 
-  // Actualizar análisis cuando el historial cambia
-  useEffect(() => {
-    if (historial.length > 0) {
-      const { caliente, frio } = numerosCalientesYFrios(historial);
-      setHotNumbers(caliente);
-      setColdNumbers(frio);
+  const analisis = useMemo(() => analizar(estado), [estado]);
+
+  const getEstiloNumero = (n: number) => {
+    const cVerde = analisis.postUltimo.get(n) ?? 0;
+    const cAmarillo = analisis.postVecinos.get(n) ?? 0;
+    const esDorado = analisis.doradosSet.has(n);
+    const esCaliente = analisis.calientesSet.has(n);
+    const esFrio = analisis.friosSet.has(n);
+    const esUltimo = analisis.ultimo === n;
+    const esMarcado = numeroActivo === n;
+
+    let bg = n === 0 ? '#14532d' : NUMEROS_ROJOS.has(n) ? '#451a1a' : '#1f2937';
+    let text = '#e5e7eb';
+    let border = '#374151';
+    let glow = 'none';
+    let etiqueta = '';
+
+    if (esCaliente) {
+      bg = '#dc2626';
+      text = '#ffffff';
+      border = '#fca5a5';
+      etiqueta = 'Caliente';
+    } else if (esFrio) {
+      bg = '#2563eb';
+      text = '#ffffff';
+      border = '#93c5fd';
+      etiqueta = 'Frío';
     }
-  }, [historial]);
 
-  // Cuando cambia el highlight, calcular sector usando el motor de ruleta
-  useEffect(() => {
-    if (highlight !== null) {
-      setSector(getSectorIndices(highlight));
+    if (esDorado) {
+      bg = '#f59e0b';
+      text = '#111827';
+      border = '#fef08a';
+      glow = '0 0 12px rgba(250, 204, 21, 0.85)';
+      etiqueta = `Dorado (${analisis.freq20.get(n)}x en últ. 20)`;
     }
-  }, [highlight]);
 
-  const handleAddNumber = (numero: number) => {
-    setHistorial(prev => {
-      const nuevo = [...encolarNumero(numero, prev)];
-      setInputValue(0);
-      return nuevo;
-    });
-    setHighlight(numero);
+    if (cAmarillo === 1) {
+      bg = '#ca8a04';
+      text = '#111827';
+      border = '#fef08a';
+      etiqueta = 'Post-vecino (1x)';
+    } else if (cAmarillo >= 2) {
+      bg = '#ffff00';
+      text = '#000000';
+      border = '#ffffff';
+      glow = '0 0 12px #ffff00';
+      etiqueta = `Post-vecino (${cAmarillo}x chillón)`;
+    }
 
-    // Recalcular sector usando la función del motor
-    setSector(getSectorIndices(numero));
+    if (cVerde === 1) {
+      bg = '#16a34a';
+      text = '#ffffff';
+      border = '#86efac';
+      etiqueta = 'Post-último (1x)';
+    } else if (cVerde >= 2) {
+      bg = '#39ff14';
+      text = '#000000';
+      border = '#ffffff';
+      glow = '0 0 14px #39ff14';
+      etiqueta = `Post-último (${cVerde}x chillón)`;
+    }
 
-    // Recalcular análisis (hot/cold) con el nuevo historial
-    const { caliente, frio } = numerosCalientesYFrios(historial);
-    setHotNumbers(caliente);
-    setColdNumbers(frio);
+    if (esDorado && (cVerde > 0 || cAmarillo > 0)) {
+      border = '#facc15';
+    }
+
+    if (esMarcado) {
+      border = '#ffffff';
+      glow = '0 0 16px rgba(255, 255, 255, 0.9)';
+    }
+
+    return {
+      bg,
+      text,
+      border,
+      glow,
+      etiqueta,
+      cVerde,
+      cAmarillo,
+      esDorado,
+      esCaliente,
+      esFrio,
+      esUltimo,
+      esMarcado,
+    };
   };
 
-  const handleClear = () => {
-    limpiarHistorial();
-    setHistorial([]);
-    setHighlight(null);
-    setSector([]);
-    setHotNumbers([]);
-    setColdNumbers([]);
+  const agregarNumero = (e: React.FormEvent) => {
+    e.preventDefault();
+    const num = parsearNumeroManual(inputVal);
+    if (num === null) {
+      setMensaje('Ingresá un número entero entre 0 y 36.');
+      return;
+    }
+    if (corrigiendo && !ultimoConocido) {
+      setMensaje('La última tirada no está registrada. Añadí una nueva tirada.');
+      setCorrigiendo(false);
+      return;
+    }
+    if (!corrigiendo && siguienteSecuencia >= Number.MAX_SAFE_INTEGER - 1) {
+      setMensaje('Límite de secuencia alcanzado.');
+      return;
+    }
+    setEstado(prev => corrigiendo ? corregirUltima(prev, num) : agregarTirada(prev, num));
+    setCorrigiendo(false);
+    setMensaje('');
+    setInputVal('');
+    inputRef.current?.focus();
   };
+
+  const deshacerUltimo = () => {
+    setEstado(deshacerUltima);
+    setCorrigiendo(false);
+    setMensaje('');
+    inputRef.current?.focus();
+  };
+
+  const borrarPorSecuencia = (secuencia: number) => {
+    setEstado(prev => borrarTirada(prev, secuencia));
+    setCorrigiendo(false);
+    setNumeroHover(null);
+    setMensaje('Tirada eliminada; se conserva el hueco en la secuencia.');
+    inputRef.current?.focus();
+  };
+
+  const limpiarInterfaz = () => {
+    setCorrigiendo(false);
+    setNumeroMarcado(null);
+    setNumeroHover(null);
+    setInputVal('');
+  };
+
+  const borrarTodo = () => {
+    if (!window.confirm('¿Borrar todo el historial y sus huecos?')) return;
+    setEstado(prev => estadoVacio(prev.sentidoProxima));
+    limpiarInterfaz();
+    setMensaje('Historial vacío.');
+    inputRef.current?.focus();
+  };
+
+  const cargarIniciales = () => {
+    if (!window.confirm('¿Reemplazar el historial actual por los números iniciales?')) return;
+    setEstado(construirDesdeIniciales());
+    setBloqueoGuardado(null);
+    limpiarInterfaz();
+    setMensaje('Historial inicial cargado.');
+    inputRef.current?.focus();
+  };
+
+  const invertirTodosLosSentidos = () => setEstado(prev => invertirSentidos(prev));
+  const invertirSentidoPorSecuencia = (secuencia: number) =>
+    setEstado(prev => invertirSentidos(prev, secuencia));
+
+  const registrarHueco = () => {
+    if (siguienteSecuencia >= Number.MAX_SAFE_INTEGER - 1) {
+      setMensaje('Límite de secuencia alcanzado.');
+      return;
+    }
+    setEstado(omitirTirada);
+    setCorrigiendo(false);
+    setMensaje('Tirada no observada registrada. No se unen resultados a través del hueco.');
+    inputRef.current?.focus();
+  };
+
+  const descargarHistorial = () => {
+    const blob = new Blob([exportarJSON(estado)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const enlace = document.createElement('a');
+    enlace.href = url;
+    enlace.download = 'la-rula-historial.json';
+    document.body.appendChild(enlace);
+    enlace.click();
+    enlace.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const leerHistorial = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const archivo = e.target.files?.[0];
+    e.target.value = '';
+    if (!archivo) return;
+    try {
+      const nuevo = importarJSON(await archivo.text());
+      if (!window.confirm(`¿Reemplazar el historial por las ${nuevo.historial.length} tiradas de este archivo?`)) return;
+      setEstado(nuevo);
+      setBloqueoGuardado(null);
+      limpiarInterfaz();
+      setMensaje('Historial importado correctamente.');
+      inputRef.current?.focus();
+    } catch (error) {
+      setMensaje(error instanceof Error ? error.message : 'No se pudo importar el archivo.');
+    }
+  };
+
+  const toggleMarcarNumero = (num: number) => {
+    setNumeroMarcado((prev) => (prev === num ? null : num));
+  };
+
+  const postUltimoLista = Array.from(analisis.postUltimo.entries()).sort((a, b) => b[1] - a[1]);
+  const postVecinosLista = Array.from(analisis.postVecinos.entries()).sort((a, b) => b[1] - a[1]);
+
+  const listaCompleta = [...historial].reverse();
+  const secuenciasRegistradas = new Set(historial.map(t => t.secuencia));
+  const filaSuperior12 = listaCompleta.slice(0, 12);
+  // Vista compacta sin scroll (6 filas x 12 columnas = 72)
+  const grillaCompacta = listaCompleta.slice(12, 12 + 72);
 
   return (
-    <div className="min-h-screen bg-gray-900 text-gray-100 p-6 flex flex-col items-center gap-8">
-      <h1 className="text-4xl font-extrabold tracking-wider">laRula</h1>
-      <p className="text-lg">Ruleta Francesa - Análisis y Estadísticas</p>
+    <div className="h-screen w-screen overflow-hidden bg-gray-950 text-gray-100 p-3 box-border flex flex-col gap-3">
+      {/* Barra superior */}
+      <div className="bg-gray-900 border border-gray-800 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="text-base font-bold text-white tracking-tight">La-Rula <span className="text-gray-500 text-[10px]">1.1</span></h1>
 
-      {/* Fila superior: diagrama + panel */}
-      <div className="flex gap-8">
+          <button
+            type="button"
+            onClick={() => setEstado(cambiarSentidoProxima)}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${
+              sentidoProxima === 'horario'
+                ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
+                : 'bg-sky-500/20 border-sky-400 text-sky-300'
+            }`}
+          >
+            Próxima bola: {sentidoProxima === 'horario' ? '↻ Horario' : '↺ Antihorario'}
+          </button>
 
-        {/* Panel de la ruleta (izquierda) */}
-        <div className="w-[440px] bg-gray-800 rounded-2xl p-8 shadow-3xl">
-          <WheelDiagram
-            highlight={highlight}
-            hotNumbers={hotNumbers}
-            coldNumbers={coldNumbers}
-            sector={sector}
-            onNumberClick={(numero) => setHighlight(numero)}
-          />
+          <button
+            type="button"
+            onClick={invertirTodosLosSentidos}
+            disabled={historial.length === 0}
+            className="px-2.5 py-1.5 rounded-xl text-xs bg-gray-800 border border-gray-700 text-gray-300 hover:bg-gray-700 disabled:opacity-40"
+            title="Invertir horario ⇄ antihorario en todo el historial (sin cambiar la próxima bola)"
+          >
+            ⇄ Invertir todo
+          </button>
+
+          <span className="text-xs text-gray-400">
+            Último:{' '}
+            <strong className="text-white text-sm font-mono">
+              {analisis.ultimo ?? '-'}
+            </strong>{' '}
+            ({historial.length} tiradas registradas{huecos > 0 ? `, ${huecos} sin resultado` : ''})
+          </span>
+
+          {numeroMarcado !== null && (
+            <button
+              type="button"
+              onClick={() => setNumeroMarcado(null)}
+              className="px-2 py-1 rounded-lg bg-white/20 border border-white/60 text-white text-xs font-mono hover:bg-white/30"
+            >
+              Fijado: {numeroMarcado} ×
+            </button>
+          )}
         </div>
 
-        {/* Panel de análisis (derecha) */}
-        <AnalysisPanel
-          historial={historial}
-          hotNumbers={hotNumbers}
-          coldNumbers={coldNumbers}
-          sector={sector}
-          highlight={highlight}
-          onClearHistorial={handleClear}
-        />
-
+        <form onSubmit={agregarNumero} className="flex flex-wrap items-center gap-2">
+          <input
+            ref={inputRef}
+            autoFocus
+            type="number"
+            min={0}
+            max={36}
+            step={1}
+            required
+            aria-label="Número de ruleta"
+            value={inputVal}
+            onChange={(e) => setInputVal(e.target.value)}
+            placeholder={corrigiendo ? 'Corregir último' : '0-36'}
+            className="w-24 px-2.5 py-1.5 rounded-xl bg-gray-800 border border-gray-700 text-sm text-center font-mono text-white focus:outline-none focus:border-emerald-400"
+          />
+          <button
+            type="submit"
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold ${
+              corrigiendo
+                ? 'bg-amber-500 hover:bg-amber-400 text-gray-950'
+                : 'bg-emerald-500 hover:bg-emerald-400 text-gray-950'
+            }`}
+          >
+            {corrigiendo ? 'Guardar corrección' : 'Añadir'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setCorrigiendo((c) => !c);
+              inputRef.current?.focus();
+            }}
+            disabled={!ultimoConocido}
+            className={`px-2.5 py-1.5 rounded-xl text-xs border disabled:opacity-40 ${
+              corrigiendo
+                ? 'bg-amber-500/20 border-amber-400 text-amber-300'
+                : 'bg-gray-800 border-gray-700 text-gray-300 hover:bg-gray-700'
+            }`}
+          >
+            Corregir
+          </button>
+          <button
+            type="button"
+            onClick={deshacerUltimo}
+            disabled={!ultimoConocido}
+            title="Retira la última entrada si corresponde a la última tirada registrada"
+            className="px-2.5 py-1.5 rounded-xl text-xs bg-gray-800 border border-gray-700 text-gray-300 hover:bg-gray-700 disabled:opacity-40"
+          >
+            Deshacer
+          </button>
+          <button
+            type="button"
+            onClick={borrarTodo}
+            disabled={siguienteSecuencia === 0}
+            className="px-2.5 py-1.5 rounded-xl text-xs bg-red-600/80 hover:bg-red-500 text-white font-medium disabled:opacity-40"
+          >
+            Borrar todo
+          </button>
+          <button
+            type="button"
+            onClick={cargarIniciales}
+            className="px-2.5 py-1.5 rounded-xl text-xs bg-gray-800 border border-gray-700 text-gray-400 hover:text-gray-200 hover:bg-gray-700"
+            title="Cargar lista base NUMEROS_INICIALES"
+          >
+            Cargar {NUMEROS_INICIALES.length}
+          </button>
+          <button type="button" onClick={registrarHueco} className="px-2.5 py-1.5 rounded-xl text-xs bg-gray-800 border border-gray-700 text-gray-300 hover:bg-gray-700" title="Registrar una tirada real cuyo resultado no conocés">Tirada perdida</button>
+          <button type="button" onClick={() => archivoRef.current?.click()} className="px-2.5 py-1.5 rounded-xl text-xs bg-gray-800 border border-gray-700 text-gray-300 hover:bg-gray-700">Importar JSON</button>
+          <button type="button" onClick={descargarHistorial} className="px-2.5 py-1.5 rounded-xl text-xs bg-gray-800 border border-gray-700 text-gray-300 hover:bg-gray-700">Exportar JSON</button>
+          <input ref={archivoRef} type="file" accept=".json,application/json" onChange={leerHistorial} className="hidden" />
+        </form>
+        {(bloqueoGuardado || errorGuardado || mensaje || (huecos > 0 && !ultimoConocido)) && (
+          <div className="w-full text-xs text-amber-300" role="status" aria-live="polite">
+            {[bloqueoGuardado, errorGuardado, mensaje, huecos > 0 && !ultimoConocido ? 'Último resultado desconocido: señales post-último y post-vecinos pausadas.' : null].filter(Boolean).join(' · ')}
+          </div>
+        )}
       </div>
 
-      {/* Fila inferior: entrada de números */}
-      <div className="flex gap-4 w-full max-w-2xl">
-        <NumberInput
-          value={inputValue}
-          onChange={(num) => setInputValue(num)}
-          onSubmit={handleAddNumber}
-        />
-        <button
-          onClick={() => handleAddNumber(0)}
-          className="hidden"
-        />
-        <button
-          onClick={handleClear}
-          className="px-6 py-3 rounded-xl bg-red-600 hover:bg-red-500 text-white font-medium transition-colors"
-          title="Limpiar todo"
+      {/* Área principal: 75% Izquierda (Cilindro + Tapete) / 25% Derecha (Reglas + Historial) */}
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3">
+        {/* IZQUIERDA (75% = 9/12): Cilindro y Tapete LADO A LADO */}
+        <div className="lg:col-span-9 flex flex-col gap-3 h-full min-h-0">
+          <div className="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-12 gap-3">
+            {/* Cilindro grande */}
+            <div className="xl:col-span-5 bg-gray-900 border border-gray-800 rounded-2xl p-3 flex items-center justify-center overflow-hidden min-h-0">
+              <svg viewBox="0 0 400 400" className="w-full h-full max-w-[440px] max-h-[440px] aspect-square">
+                <circle cx="200" cy="200" r="192" fill="#0b1220" stroke="#334155" strokeWidth="2" />
+                <circle cx="200" cy="200" r="122" fill="#0f172a" stroke="#1e293b" strokeWidth="2" />
+
+                {ROULETTE_WHEEL.map((num, idx) => {
+                  const total = ROULETTE_WHEEL.length;
+                  const a0 = ((idx - 0.5) / total) * Math.PI * 2 - Math.PI / 2;
+                  const a1 = ((idx + 0.5) / total) * Math.PI * 2 - Math.PI / 2;
+                  const rOut = 186;
+                  const rIn = 128;
+
+                  const x1 = 200 + rOut * Math.cos(a0);
+                  const y1 = 200 + rOut * Math.sin(a0);
+                  const x2 = 200 + rOut * Math.cos(a1);
+                  const y2 = 200 + rOut * Math.sin(a1);
+                  const x3 = 200 + rIn * Math.cos(a1);
+                  const y3 = 200 + rIn * Math.sin(a1);
+                  const x4 = 200 + rIn * Math.cos(a0);
+                  const y4 = 200 + rIn * Math.sin(a0);
+
+                  const aMid = (idx / total) * Math.PI * 2 - Math.PI / 2;
+                  const rText = 157;
+                  const tx = 200 + rText * Math.cos(aMid);
+                  const ty = 200 + rText * Math.sin(aMid);
+
+                  const st = getEstiloNumero(num);
+                  const esVecinoRef = analisis.vecinos.todos.includes(num);
+
+                  return (
+                    <g
+                      key={num}
+                      onClick={() => toggleMarcarNumero(num)}
+                      onMouseEnter={() => setNumeroHover(num)}
+                      onMouseLeave={() => setNumeroHover(null)}
+                      className="cursor-pointer"
+                    >
+                      <path
+                        d={`M ${x1} ${y1} A ${rOut} ${rOut} 0 0 1 ${x2} ${y2} L ${x3} ${y3} A ${rIn} ${rIn} 0 0 0 ${x4} ${y4} Z`}
+                        fill={st.bg}
+                        stroke={
+                          st.esMarcado
+                            ? '#ffffff'
+                            : st.esUltimo
+                            ? '#ffffff'
+                            : esVecinoRef
+                            ? '#fde047'
+                            : st.border
+                        }
+                        strokeWidth={st.esMarcado ? 3.5 : st.esUltimo ? 2.8 : esVecinoRef ? 1.8 : 0.9}
+                      />
+                      <text
+                        x={tx}
+                        y={ty}
+                        fill={st.text}
+                        fontSize="12"
+                        fontWeight="bold"
+                        textAnchor="middle"
+                        dominantBaseline="central"
+                      >
+                        {num}
+                      </text>
+                    </g>
+                  );
+                })}
+
+                <text x="200" y="182" fill="#9ca3af" fontSize="12" textAnchor="middle">
+                  ÚLTIMO NÚMERO
+                </text>
+                <text x="200" y="218" fill="#ffffff" fontSize="42" fontWeight="bold" textAnchor="middle">
+                  {analisis.ultimo ?? '-'}
+                </text>
+                <text
+                  x="200"
+                  y="244"
+                  fill={sentidoProxima === 'horario' ? '#34d399' : '#38bdf8'}
+                  fontSize="13"
+                  fontWeight="bold"
+                  textAnchor="middle"
+                >
+                  {sentidoProxima === 'horario' ? '↻ HORARIO' : '↺ ANTIHORARIO'}
+                </text>
+              </svg>
+            </div>
+
+            {/* Tapete de apuestas con proporción real (centrado, sin estirarse) */}
+            <div className="xl:col-span-7 bg-gray-900 border border-gray-800 rounded-2xl p-4 flex flex-col justify-center min-h-0">
+              <div className="text-[11px] font-bold uppercase text-gray-400 mb-3 flex items-center justify-between">
+                <span>Tablero de apuestas</span>
+                <span className="text-[10px] font-normal text-gray-500">Hover o clic para marcar todos</span>
+              </div>
+              <div
+                className="grid gap-1.5 w-full"
+                style={{ gridTemplateColumns: '48px repeat(12, minmax(0, 1fr))' }}
+              >
+                {(() => {
+                  const st0 = getEstiloNumero(0);
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => toggleMarcarNumero(0)}
+                      onMouseEnter={() => setNumeroHover(0)}
+                      onMouseLeave={() => setNumeroHover(null)}
+                      className="row-span-3 rounded-xl flex flex-col items-center justify-center font-bold text-lg relative border-2 cursor-pointer"
+                      style={{
+                        backgroundColor: st0.bg,
+                        color: st0.text,
+                        borderColor: st0.esMarcado || st0.esUltimo ? '#ffffff' : st0.border,
+                        boxShadow: st0.glow,
+                      }}
+                      title={`0 — ${st0.etiqueta || 'Normal'}`}
+                    >
+                      <span>0</span>
+                      {st0.esDorado && <span className="text-[10px]">★</span>}
+                    </button>
+                  );
+                })()}
+
+                {FILAS_TABLERO.map((fila, fIdx) =>
+                  fila.map((num) => {
+                    const st = getEstiloNumero(num);
+                    return (
+                      <button
+                        type="button"
+                        key={`${fIdx}-${num}`}
+                        onClick={() => toggleMarcarNumero(num)}
+                        onMouseEnter={() => setNumeroHover(num)}
+                        onMouseLeave={() => setNumeroHover(null)}
+                        className="h-14 rounded-lg flex flex-col items-center justify-center font-bold text-sm relative border-2 transition-transform cursor-pointer"
+                        style={{
+                          backgroundColor: st.bg,
+                          color: st.text,
+                          borderColor: st.esMarcado || st.esUltimo ? '#ffffff' : st.border,
+                          boxShadow: st.glow,
+                        }}
+                        title={`${num} — ${st.etiqueta || 'Normal'}`}
+                      >
+                        <span>{num}</span>
+                        <div className="flex gap-0.5 text-[8px] leading-none mt-0.5">
+                          {st.cVerde > 0 && <span className="font-mono">V{st.cVerde}</span>}
+                          {st.cAmarillo > 0 && <span className="font-mono">A{st.cAmarillo}</span>}
+                          {st.esDorado && <span>★</span>}
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Barra inferior compacta con leyenda */}
+          <div className="bg-gray-900 border border-gray-800 rounded-2xl px-3.5 py-2.5 shrink-0 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div className="flex flex-wrap gap-x-3 gap-y-1 text-gray-300">
+              <span><strong className="text-green-400">■</strong> Post-último</span>
+              <span><strong style={{ color: '#39ff14' }}>■</strong> Post-último (2+)</span>
+              <span><strong className="text-yellow-500">■</strong> Post-vecino</span>
+              <span><strong style={{ color: '#ffff00' }}>■</strong> Post-vecino (2+)</span>
+              <span><strong className="text-amber-400">★</strong> Dorado (3+/20)</span>
+              <span><strong className="text-red-400">■</strong> Caliente</span>
+              <span><strong className="text-blue-400">■</strong> Frío</span>
+            </div>
+            <div className="text-gray-400 font-mono">
+              Vecinos de {analisis.ultimo ?? '-'}:{' '}
+              <strong className="text-yellow-300">
+                {analisis.vecinos.izquierda.join(', ') || '-'}
+              </strong>
+              {' | '}
+              <strong className="text-yellow-300">
+                {analisis.vecinos.derecha.join(', ') || '-'}
+              </strong>
+            </div>
+          </div>
+        </div>
+
+        {/* DERECHA (25% = 3/12): Reglas + Historial pequeño sin scroll */}
+        <div className="lg:col-span-3 bg-gray-900 border border-gray-800 rounded-2xl p-2.5 flex flex-col gap-2 h-full min-h-0 overflow-hidden">
+          <div className="bg-gray-800/80 rounded-xl p-2 border border-green-500/40 shrink-0">
+            <div className="flex items-center justify-between mb-1">
+              <span className="text-[10px] font-bold uppercase text-green-400">
+                Post-{analisis.ultimo ?? '-'} ({sentidoProxima})
+              </span>
+              <span className="text-[9px] text-gray-400">2+ = Chillón</span>
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {postUltimoLista.length > 0 ? (
+                postUltimoLista.map(([num, count]) => (
+                  <button
+                    key={num}
+                    type="button"
+                    onClick={() => toggleMarcarNumero(num)}
+                    onMouseEnter={() => setNumeroHover(num)}
+                    onMouseLeave={() => setNumeroHover(null)}
+                    className="px-1.5 py-0.5 rounded text-[11px] font-bold font-mono cursor-pointer"
+                    style={{
+                      backgroundColor: count >= 2 ? '#39ff14' : '#16a34a',
+                      color: count >= 2 ? '#000000' : '#ffffff',
+                      boxShadow: count >= 2 ? '0 0 8px #39ff14' : 'none',
+                    }}
+                  >
+                    {num} ({count}x)
+                  </button>
+                ))
+              ) : (
+                <span className="text-[11px] text-gray-500">Sin repeticiones</span>
+              )}
+            </div>
+          </div>
+
+          <div className="bg-gray-800/80 rounded-xl p-2 border border-yellow-400/40 shrink-0">
+            <div className="flex items-center justify-between mb-1">
+              <span className="text-[10px] font-bold uppercase text-yellow-300">
+                Post-6 Vecinos ({sentidoProxima})
+              </span>
+              <span className="text-[9px] text-gray-400">2+ = Chillón</span>
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {postVecinosLista.length > 0 ? (
+                postVecinosLista.map(([num, count]) => (
+                  <button
+                    key={num}
+                    type="button"
+                    onClick={() => toggleMarcarNumero(num)}
+                    onMouseEnter={() => setNumeroHover(num)}
+                    onMouseLeave={() => setNumeroHover(null)}
+                    className="px-1.5 py-0.5 rounded text-[11px] font-bold font-mono cursor-pointer"
+                    style={{
+                      backgroundColor: count >= 2 ? '#ffff00' : '#ca8a04',
+                      color: '#000000',
+                      boxShadow: count >= 2 ? '0 0 8px #ffff00' : 'none',
+                    }}
+                  >
+                    {num} ({count}x)
+                  </button>
+                ))
+              ) : (
+                <span className="text-[11px] text-gray-500">Sin repeticiones</span>
+              )}
+            </div>
+          </div>
+
+          <div className="bg-gray-800/80 rounded-xl p-2 border border-amber-400/60 shrink-0">
+            <div className="text-[10px] font-bold uppercase text-amber-300 mb-1">
+              ★ Dorados (3+ en últ. 20)
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {analisis.dorados.length > 0 ? (
+                analisis.dorados.map((num) => (
+                  <button
+                    key={num}
+                    type="button"
+                    onClick={() => toggleMarcarNumero(num)}
+                    onMouseEnter={() => setNumeroHover(num)}
+                    onMouseLeave={() => setNumeroHover(null)}
+                    className="px-1.5 py-0.5 rounded text-[11px] font-bold font-mono bg-amber-500 text-gray-950 border border-yellow-200 cursor-pointer"
+                  >
+                    {num} ({analisis.freq20.get(num)}x)
+                  </button>
+                ))
+              ) : (
+                <span className="text-[11px] text-gray-500">Ninguno llega a 3</span>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5 shrink-0">
+            <div className="bg-gray-800/80 rounded-xl p-2 border border-red-500/40">
+              <div className="text-[9px] font-bold uppercase text-red-400 mb-1">5 Calientes</div>
+              <div className="flex flex-wrap gap-1">
+                {analisis.calientes.map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => toggleMarcarNumero(n)}
+                    onMouseEnter={() => setNumeroHover(n)}
+                    onMouseLeave={() => setNumeroHover(null)}
+                    className="px-1 py-0.5 rounded bg-red-600 text-white text-[10px] font-bold font-mono cursor-pointer"
+                  >
+                    {n} ({analisis.freqTotal.get(n)})
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-gray-800/80 rounded-xl p-2 border border-blue-500/40">
+              <div className="text-[9px] font-bold uppercase text-blue-400 mb-1">5 Fríos</div>
+              <div className="flex flex-wrap gap-1">
+                {analisis.frios.map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => toggleMarcarNumero(n)}
+                    onMouseEnter={() => setNumeroHover(n)}
+                    onMouseLeave={() => setNumeroHover(null)}
+                    className="px-1 py-0.5 rounded bg-blue-600 text-white text-[10px] font-bold font-mono cursor-pointer"
+                  >
+                    {n} ({analisis.freqTotal.get(n)})
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Historial compacto SIN SCROLL con hover que marca todos los iguales */}
+          <div className="flex-1 min-h-0 bg-[#121212] rounded-xl p-2 border border-neutral-800 flex flex-col overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setModalHistorial(true)}
+              className="flex items-center justify-between mb-1.5 w-full text-left cursor-pointer hover:text-cyan-300 transition-colors shrink-0"
+            >
+              <span className="text-[10px] font-bold uppercase text-neutral-300">
+                Historial ({historial.length})
+              </span>
+              <span className="text-[10px] text-cyan-300 font-mono">
+                Abrir todo ↗
+              </span>
+            </button>
+
+            {listaCompleta.length > 0 ? (
+              <div className="flex-1 min-h-0 overflow-hidden space-y-1">
+                <div className="grid grid-cols-12 gap-[2px]">
+                  {filaSuperior12.map((t, i) => {
+                    const esUltimo = i === 0 && ultimoConocido;
+                    const marcado = numeroActivo === t.numero;
+                const hayHuecoAntes = t.secuencia > 0 && !secuenciasRegistradas.has(t.secuencia - 1);
+                    return (
+                      <button
+                        key={`top-${t.secuencia}-${t.numero}`}
+                        type="button"
+                        onClick={() => toggleMarcarNumero(t.numero)}
+                        onMouseEnter={() => setNumeroHover(t.numero)}
+                        onMouseLeave={() => setNumeroHover(null)}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          borrarPorSecuencia(t.secuencia);
+                        }}
+                        className={`h-6 flex items-center justify-center text-[10px] font-medium font-mono rounded-[2px] border transition-colors cursor-pointer ${
+                          marcado
+                            ? 'bg-white/80 border-white text-black font-bold'
+                            : esUltimo
+                            ? 'bg-white/40 border-white/80 text-white'
+                            : 'bg-transparent border-transparent'
+                        } ${marcado || esUltimo ? '' : colorTextoRuleta(t.numero)}`}
+                      >
+                        {t.numero}{hayHuecoAntes && <span className="text-amber-400 text-[8px]" aria-label="Hueco previo">·</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {grillaCompacta.length > 0 && (
+                  <div className="grid grid-cols-12 gap-[2px]">
+                    {grillaCompacta.map((t) => {
+                      const marcado = numeroActivo === t.numero;
+                      const hayHuecoAntes = t.secuencia > 0 && !secuenciasRegistradas.has(t.secuencia - 1);
+                      return (
+                        <button
+                          key={`grid-${t.secuencia}-${t.numero}`}
+                          type="button"
+                          onClick={() => toggleMarcarNumero(t.numero)}
+                          onMouseEnter={() => setNumeroHover(t.numero)}
+                          onMouseLeave={() => setNumeroHover(null)}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            borrarPorSecuencia(t.secuencia);
+                          }}
+                          className={`h-5 flex items-center justify-center text-[10px] font-mono border transition-colors cursor-pointer ${
+                            marcado
+                              ? 'bg-white/80 border-white text-black font-bold'
+                              : 'bg-[#181818] border-[#2f2f2f]'
+                          } ${marcado ? '' : colorTextoRuleta(t.numero)}`}
+                        >
+                          {t.numero}{hayHuecoAntes && <span className="text-amber-400 text-[8px]" aria-label="Hueco previo">·</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-neutral-500">
+                Cargá tu primer número arriba (0-36) y apretá Enter.
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Cuadro modal con TODO el historial sin scroll interno */}
+      {modalHistorial && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+          onClick={() => setModalHistorial(false)}
         >
-          Limpiar historial
-        </button>
-      </div>
+          <div
+            className="bg-[#121212] border border-neutral-700 rounded-2xl p-5 w-full max-w-6xl max-h-[95vh] flex flex-col gap-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-800 pb-3">
+              <div>
+                <h2 className="text-base font-bold text-white">
+                  Historial completo ({historial.length} números)
+                </h2>
+                <p className="text-xs text-neutral-400">
+                  Hover: resalta todos los iguales · Clic izquierdo: fijar marca · Clic derecho: borrar · Doble clic: cambiar sentido (↻/↺) · Punto ámbar: hueco antes de esa tirada
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {numeroMarcado !== null && (
+                  <button
+                    type="button"
+                    onClick={() => setNumeroMarcado(null)}
+                    className="px-3 py-1.5 rounded-xl bg-white/20 border border-white/60 text-white text-xs font-mono hover:bg-white/30"
+                  >
+                    Limpiar marca ({numeroMarcado})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setModalHistorial(false)}
+                  className="px-3.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-600 text-white text-xs font-bold"
+                >
+                  Cerrar ✕
+                </button>
+              </div>
+            </div>
+
+            <div className="grid gap-1" style={{ gridTemplateColumns: 'repeat(18, minmax(0, 1fr))' }}>
+              {listaCompleta.map((t, i) => {
+                const esUltimo = i === 0 && ultimoConocido;
+                const marcado = numeroActivo === t.numero;
+                const hayHuecoAntes = t.secuencia > 0 && !secuenciasRegistradas.has(t.secuencia - 1);
+                return (
+                  <button
+                    key={`modal-${t.secuencia}-${t.numero}`}
+                    type="button"
+                    onClick={() => toggleMarcarNumero(t.numero)}
+                    onMouseEnter={() => setNumeroHover(t.numero)}
+                    onMouseLeave={() => setNumeroHover(null)}
+                    onDoubleClick={() => invertirSentidoPorSecuencia(t.secuencia)}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      borrarPorSecuencia(t.secuencia);
+                    }}
+                    className={`h-8 flex items-center justify-center gap-0.5 text-xs font-mono rounded border transition-colors cursor-pointer ${
+                      marcado
+                        ? 'bg-white/85 border-white text-black font-bold'
+                        : esUltimo
+                        ? 'bg-white/35 border-white/80 text-white font-bold'
+                        : 'bg-[#181818] border-[#2f2f2f]'
+                    } ${marcado || esUltimo ? '' : colorTextoRuleta(t.numero)}`}
+                  >
+                    <span>{t.numero}</span>{hayHuecoAntes && <span className="text-amber-400" aria-label="Hueco previo">·</span>}
+                    <span className="text-[9px] opacity-60">
+                      {t.sentido === 'horario' ? '↻' : '↺'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

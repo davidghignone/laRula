@@ -1,130 +1,161 @@
-/**
- * AnalysisPanel - Panel lateral que muestra los resultados analíticos:
- * - Números calientes (marcados en granate)
- * - Números fríos (marcados en azul)
- * - Resultado del sector actual
- * - Historial de los últimos números
- */
-import React from 'react';
-import { numerosCalientesYFrios } from '../utils/rouletteEngine';
-import { obtenerHistorial, limpiarHistorial } from '../utils/scraperSync';
+import React, { useState, useMemo } from 'react';
+import {
+  calcularMejorSectorVecinos,
+  simularRiesgoJugada,
+} from '../utils/rouletteEngine';
 
 interface AnalysisPanelProps {
-  /** Historial de los últimos números (máx 100) */
   historial: number[];
-  /** Números calientes detectados */
   hotNumbers?: number[];
-  /** Números fríos detectados */
   coldNumbers?: number[];
-  /** Sector actual resaltado (arreglo de 7 números) */
-  sector?: number[];
-  /** Número resaltado recientemente */
-  highlight?: number;
-  /** Callback para limpiar historial */
+  heatmap?: Record<number, number>;
+  highlight?: number | null;
   onClearHistorial?: () => void;
 }
 
 export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({
   historial,
-  hotNumbers,
-  coldNumbers,
-  sector,
+  hotNumbers = [],
+  coldNumbers = [],
+  heatmap = {},
   highlight,
-  onClearHistorial,
 }) => {
-  const [hot, setHot] = React.useState<number[]>([]);
-  const [cold, setCold] = React.useState<number[]>([]);
+  const [radioVecinos, setRadioVecinos] = useState<number>(3);
 
-  // Calcular hot/cold desde el historial si no se proporcionan
-  React.useEffect(() => {
-    if (historial.length > 0) {
-      const { caliente, frio } = numerosCalientesYFrios(historial);
-      setHot(caliente);
-      setCold(frio);
-    }
-  }, [historial]);
+  const prediccionesHeatmap = Object.keys(heatmap).map(Number);
+
+  const sectorSugerido = useMemo(() => {
+    return calcularMejorSectorVecinos(heatmap, radioVecinos);
+  }, [heatmap, radioVecinos]);
+
+  const riesgoSector = useMemo(() => {
+    if (!sectorSugerido) return null;
+    return simularRiesgoJugada(
+      sectorSugerido.numerosCubiertos,
+      100, // Bankroll base de referencia (100 fichas)
+      1,   // 1 ficha por número
+      30,  // Objetivo +30 fichas
+      30,  // Horizonte de 30 giros
+      5000
+    );
+  }, [sectorSugerido]);
 
   return (
     <div className="w-80 bg-gray-800 text-gray-100 p-8 rounded-2xl shadow-2xl border border-gray-700 max-w-sm">
-      <div className="flex items-center justify-between mb-8">
+      <div className="flex items-center justify-between mb-6">
         <h2 className="text-xl font-bold">Análisis Estadístico</h2>
-        <button
-          onClick={onClearHistorial}
-          className="p-2 rounded-md hover:bg-gray-600 transition-colors text-gray-300"
-          title="Limpiar historial"
-        >
-          ✕
-        </button>
       </div>
 
-      {/* Números calientes */}
-      <div className="mb-6">
-        <h3 className="text-sm font-medium text-maroon-400 mb-2">Calientes</h3>
-        <div className="space-y-1">
-          {hotNumbers?.length > 0 ? hotNumbers : hot.map(num => (
-            <span
-              key={num}
-              className="inline-flex items-center px-2.5 py-1 rounded-md bg-maroon-200/30 text-maroon-300 text-xs font-medium"
-            >
-              {num}
+      {/* Jugada rápida de Vecinos */}
+      {sectorSugerido && highlight !== null && (
+        <div className="mb-6 p-4 rounded-xl bg-yellow-500/15 border border-yellow-400/70">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-yellow-400">
+              Jugada Rápida (Racetrack)
             </span>
-          )) || (
-            <p className="text-gray-400 text-sm">Ningún dato</p>
-          )}
-        </div>
-      </div>
+            <div className="flex gap-1">
+              {[2, 3, 4].map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setRadioVecinos(r)}
+                  className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-colors ${
+                    radioVecinos === r
+                      ? 'bg-yellow-400 text-gray-950'
+                      : 'bg-gray-900 text-gray-300 hover:bg-gray-700'
+                  }`}
+                >
+                  ±{r}
+                </button>
+              ))}
+            </div>
+          </div>
 
-      {/* Números fríos */}
-      <div>
-        <h3 className="text-sm font-medium text-blue-400 mb-2">Fríos</h3>
-        <div className="space-y-1">
-          {coldNumbers?.length > 0 ? coldNumbers : cold.map(num => (
-            <span
-              key={num}
-              className="inline-flex items-center px-2.5 py-1 rounded-md bg-blue-200/30 text-blue-300 text-xs font-medium"
-            >
-              {num}
+          <div className="text-lg font-extrabold text-white mb-1">
+            N° {sectorSugerido.numeroCentral}{' '}
+            <span className="text-sm font-semibold text-yellow-300">
+              + {sectorSugerido.radioVecinos} vecinos ({sectorSugerido.totalFichas} fichas)
             </span>
-          )) || (
-            <p className="text-gray-400 text-sm">Ningún dato</p>
-          )}
-        </div>
-      </div>
+          </div>
 
-      {/* Sector actual */}
-      {sector && sector.length > 0 && (
-        <div className="mt-8 pt-8 border-t border-gray-700">
-          <h3 className="text-sm font-medium text-yellow-400 mb-2">Sector Resaltado</h3>
-          <p className="text-xs text-gray-300">
-            {sector.length} números: {sector.map(n => `${n} `).join('-')}
+          <p className="text-[11px] text-gray-300 mb-2">
+            Concentra el{' '}
+            <strong className="text-yellow-300">
+              {sectorSugerido.concentracionRelativa}%
+            </strong>{' '}
+            de la densidad Monte Carlo
           </p>
+
+          <div className="flex flex-wrap gap-1 mb-3">
+            {sectorSugerido.numerosCubiertos.map((num) => (
+              <span
+                key={`sec-${num}`}
+                className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
+                  num === sectorSugerido.numeroCentral
+                    ? 'bg-yellow-400 text-gray-950'
+                    : 'bg-gray-900/90 text-yellow-200 border border-yellow-500/30'
+                }`}
+              >
+                {num}
+              </span>
+            ))}
+          </div>
+
+          {riesgoSector && (
+            <div className="pt-2 border-t border-yellow-500/20 text-[11px] space-y-1 text-gray-300">
+              <div className="flex justify-between">
+                <span>Éxito (+30 fichas):</span>
+                <strong className="text-emerald-400">{riesgoSector.probabilidadExito}%</strong>
+              </div>
+              <div className="flex justify-between">
+                <span>Riesgo de quiebra:</span>
+                <strong className="text-rose-400">{riesgoSector.probabilidadQuiebra}%</strong>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
-      {/* Historial */}
-      <div className="mt-8 pt-8 border-t border-gray-700">
+      <div className="mb-6">
+        <h3 className="text-sm font-medium text-maroon-400 mb-2">Calientes</h3>
+        <div className="flex flex-wrap gap-2">
+          {hotNumbers.length > 0 ? hotNumbers.map(num => (
+            <span key={`hot-${num}`} className="inline-flex items-center px-2.5 py-1 rounded-md bg-maroon-200/30 text-maroon-300 text-xs font-medium">{num}</span>
+          )) : <p className="text-gray-400 text-sm">Ningún dato</p>}
+        </div>
+      </div>
+
+      <div>
+        <h3 className="text-sm font-medium text-blue-400 mb-2">Fríos</h3>
+        <div className="flex flex-wrap gap-2">
+          {coldNumbers.length > 0 ? coldNumbers.map(num => (
+            <span key={`cold-${num}`} className="inline-flex items-center px-2.5 py-1 rounded-md bg-blue-200/30 text-blue-300 text-xs font-medium">{num}</span>
+          )) : <p className="text-gray-400 text-sm">Ningún dato</p>}
+        </div>
+      </div>
+
+      {prediccionesHeatmap.length > 0 && highlight !== null && (
+        <div className="mt-6 pt-6 border-t border-gray-700">
+          <h3 className="text-sm font-medium text-yellow-400 mb-2">Zonas Predichas post "{highlight}"</h3>
+          <div className="flex flex-wrap gap-2">
+            {prediccionesHeatmap.map(num => (
+              <span key={`pred-${num}`} className="inline-flex items-center px-2.5 py-1 rounded-md bg-yellow-400/20 text-yellow-300 text-xs font-medium">
+                {num}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="mt-6 pt-6 border-t border-gray-700">
         <h3 className="text-sm font-medium text-gray-400 mb-2">Historial (últimos 10)</h3>
         <div className="flex flex-wrap gap-2">
-          {historial.slice(-10).map(num => (
-            <span
-              key={num}
-              className="inline-flex items-center px-2.5 py-1 rounded-md bg-gray-700 text-gray-200 text-xs"
-            >
+          {[...historial].slice(-10).reverse().map((num, idx) => (
+            <span key={`hist-${num}-${idx}`} className="inline-flex items-center px-2.5 py-1 rounded-md bg-gray-700 text-gray-200 text-xs">
               {num}
             </span>
           ))}
         </div>
-      </div>
-
-      {/* Botones de acción */}
-      <div className="mt-8 pt-8 border-t border-gray-700">
-        <button
-          onClick={onClearHistorial}
-          className="w-full px-4 py-2 rounded-md bg-red-600/20 text-red-300 text-sm font-medium hover:bg-red-600/30 transition-colors"
-          title="Limpiar historial"
-        >
-          Limpiar historial
-        </button>
       </div>
     </div>
   );
