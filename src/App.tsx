@@ -2,6 +2,8 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 
 import { NUMEROS_INICIALES, ROULETTE_WHEEL } from './ruletaDatos';
 import { analizar } from './analisis';
+import Laboratorio from './Laboratorio';
+import type { VistaLaboratorio } from './Laboratorio';
 import {
   agregarTirada, borrarTirada, cambiarSentidoProxima, cargarEstado,
   construirDesdeIniciales, corregirUltima, deshacerUltima, estadoVacio,
@@ -38,6 +40,7 @@ export default function App() {
   const huecos = siguienteSecuencia - historial.length;
   const ultimoConocido = puedeDeshacer(estado);
 
+  const [vista, setVista] = useState<'cilindro' | VistaLaboratorio>('cilindro');
   const [inputVal, setInputVal] = useState<string>('');
   const [corrigiendo, setCorrigiendo] = useState<boolean>(false);
   const [modalHistorial, setModalHistorial] = useState<boolean>(false);
@@ -259,6 +262,8 @@ export default function App() {
 
   const postUltimoLista = Array.from(analisis.postUltimo.entries()).sort((a, b) => b[1] - a[1]);
   const postVecinosLista = Array.from(analisis.postVecinos.entries()).sort((a, b) => b[1] - a[1]);
+  const muestraPostUltimo = postUltimoLista.reduce((total, [, conteo]) => total + conteo, 0);
+  const muestraPostVecinos = postVecinosLista.reduce((total, [, conteo]) => total + conteo, 0);
 
   const listaCompleta = [...historial].reverse();
   const secuenciasRegistradas = new Set(historial.map(t => t.secuencia));
@@ -271,7 +276,7 @@ export default function App() {
       {/* Barra superior */}
       <div className="bg-gray-900 border border-gray-800 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="flex flex-wrap items-center gap-2.5">
-          <h1 className="text-base font-bold text-white tracking-tight">La-Rula <span className="text-gray-500 text-[10px]">1.1</span></h1>
+          <h1 className="text-base font-bold text-white tracking-tight">La-Rula <span className="text-gray-500 text-[10px]">1.2</span></h1>
 
           <button
             type="button"
@@ -391,8 +396,21 @@ export default function App() {
         )}
       </div>
 
+      <nav aria-label="Secciones de La-Rula" className="flex flex-wrap items-center gap-2 shrink-0">
+        {(['cilindro', 'estadisticas', 'transiciones'] as const).map(seccion => (
+          <button key={seccion} type="button" aria-pressed={vista === seccion}
+            onClick={() => { setVista(seccion); setNumeroHover(null); }}
+            className={`px-4 py-2 rounded-xl text-xs font-semibold border transition-colors ${vista === seccion ? 'bg-cyan-950 border-cyan-500 text-cyan-200' : 'bg-gray-900 border-gray-800 text-gray-300 hover:bg-gray-800'}`}>
+            {seccion === 'cilindro' ? 'Cilindro y tapete' : seccion === 'estadisticas' ? 'Estadísticas' : 'Transiciones'}
+          </button>
+        ))}
+      </nav>
+      <div className={vista === 'cilindro' ? 'hidden' : 'flex flex-1 min-h-0 flex-col'}>
+        <Laboratorio estado={estado} vista={vista === 'transiciones' ? 'transiciones' : 'estadisticas'} />
+      </div>
+
       {/* Área principal: 75% Izquierda (Cilindro + Tapete) / 25% Derecha (Reglas + Historial) */}
-      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3">
+      <div className={vista === 'cilindro' ? "flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3" : "hidden"}>
         {/* IZQUIERDA (75% = 9/12): Cilindro y Tapete LADO A LADO */}
         <div className="lg:col-span-9 flex flex-col gap-3 h-full min-h-0">
           <div className="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-12 gap-3">
@@ -579,7 +597,7 @@ export default function App() {
               <span className="text-[10px] font-bold uppercase text-green-400">
                 Post-{analisis.ultimo ?? '-'} ({sentidoProxima})
               </span>
-              <span className="text-[9px] text-gray-400">2+ = Chillón</span>
+              <span className="text-[9px] text-gray-400" title="Cantidad de transiciones válidas observadas; 2+ = chillón">n = {muestraPostUltimo}</span>
             </div>
             <div className="flex flex-wrap gap-1">
               {postUltimoLista.length > 0 ? (
@@ -611,7 +629,7 @@ export default function App() {
               <span className="text-[10px] font-bold uppercase text-yellow-300">
                 Post-6 Vecinos ({sentidoProxima})
               </span>
-              <span className="text-[9px] text-gray-400">2+ = Chillón</span>
+              <span className="text-[9px] text-gray-400" title="Cantidad de transiciones válidas observadas; 2+ = chillón">n = {muestraPostVecinos}</span>
             </div>
             <div className="flex flex-wrap gap-1">
               {postVecinosLista.length > 0 ? (
