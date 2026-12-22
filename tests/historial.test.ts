@@ -1,3 +1,5 @@
+import { NUMEROS_INICIALES } from '../src/ruletaDatos';
+import { NUMEROS_PRUEBA } from './datosPrueba';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -14,19 +16,29 @@ function memoria() {
 }
 const conNumeros = (...numeros: number[]) => numeros.reduce(agregarTirada, estadoVacio());
 
-test('primera ejecución conserva las 231 tiradas y el orden cronológico original', () => {
+test('primera ejecución conserva los números iniciales configurados, incluso si están vacíos', () => {
   const { estado, error } = cargarEstado(memoria());
   assert.equal(error, null);
-  assert.equal(estado.historial.length, 231);
-  assert.equal(estado.historial[0].numero, 16);
-  assert.deepEqual(estado.historial.at(-1), { numero: 20, sentido: 'antihorario', secuencia: 230 });
+  assert.equal(estado.historial.length, NUMEROS_INICIALES.length);
+  assert.deepEqual(estado.historial.map(t=>t.numero), [...NUMEROS_INICIALES].reverse());
+  assert.equal(estado.siguienteSecuencia, NUMEROS_INICIALES.length);
   assert.equal(estado.sentidoProxima, 'horario');
+  if(estado.historial.length) assert.equal(estado.historial.at(-1)?.sentido,'antihorario');
   for (let i = 1; i < estado.historial.length; i++) assert.notEqual(estado.historial[i].sentido, estado.historial[i - 1].sentido);
+});
+
+test('regresión fija de las 231 tiradas originales conserva extremos y alternancia', () => {
+  const estado=construirDesdeIniciales(NUMEROS_PRUEBA);
+  assert.equal(estado.historial.length,231);
+  assert.equal(estado.historial[0].numero,16);
+  assert.deepEqual(estado.historial.at(-1), { numero:20,sentido:'antihorario',secuencia:230 });
+  assert.equal(estado.sentidoProxima,'horario');
+  for (let i=1;i<estado.historial.length;i++) assert.notEqual(estado.historial[i].sentido,estado.historial[i-1].sentido);
 });
 
 test('borrar todo persiste vacío y no recarga los iniciales', () => {
   const storage = memoria();
-  guardarEstado(storage, construirDesdeIniciales());
+  guardarEstado(storage, construirDesdeIniciales(NUMEROS_PRUEBA));
   guardarEstado(storage, estadoVacio('antihorario'));
   assert.deepEqual(cargarEstado(storage).estado, estadoVacio('antihorario'));
 });
@@ -182,7 +194,7 @@ test('exportación/importación preservan huecos, próxima dirección y orden ex
 
 test('vecinos europeos con continuidad circular y frecuencia histórica inicial sin cambios', () => {
   assert.deepEqual(obtenerVecinos(0).todos, [26, 3, 35, 32, 15, 19]);
-  const a = analizar(construirDesdeIniciales());
+  const a = analizar(construirDesdeIniciales(NUMEROS_PRUEBA));
   assert.equal(a.freqTotal.get(12), 13);
   assert.deepEqual([...a.postUltimo].sort((x,y) => x[0]-y[0]), [[14,3],[17,1],[26,1],[31,1],[35,1]]);
   assert.equal(a.calientes.length, 5);

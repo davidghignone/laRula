@@ -1,3 +1,4 @@
+import { NUMEROS_PRUEBA } from './datosPrueba';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agregarTirada, borrarTirada, construirDesdeIniciales, estadoVacio, omitirTirada, invertirSentidos } from '../src/historial';
@@ -88,7 +89,7 @@ test('frecuencia por fila utiliza la cantidad de transiciones del origen', () =>
   assert.equal(frecuenciaCondicional(m,0,20),null);
 });
 test('matrices parciales suman la matriz general inicial y sus márgenes', () => {
-  const e=construirDesdeIniciales();
+  const e=construirDesdeIniciales(NUMEROS_PRUEBA);
   const g=calcularMatriz(e,'todo','todos'), h=calcularMatriz(e,'todo','horario'), a=calcularMatriz(e,'todo','antihorario');
   assert.equal(g.total,230); assert.equal(h.total+a.total,g.total);
   assert.equal(g.totalesFila.reduce((s,n)=>s+n,0),g.total);

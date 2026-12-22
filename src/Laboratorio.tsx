@@ -135,9 +135,9 @@ function Matriz({ datos, orden }: { datos: MatrizTransiciones; orden: number[] }
         <aside className="rounded-xl border border-gray-700 bg-gray-950/50 p-3 h-fit">
           <h3 className="text-sm font-semibold text-white">Detalle de celda</h3>
           {celda ? <><p className="text-2xl font-mono text-cyan-300 mt-3">{celda.origen} → {celda.destino}</p><dl className="text-xs space-y-2 mt-3">
-            <div className="flex justify-between gap-2"><dt className="text-gray-400">Coincidencias</dt><dd>{seleccionado}</dd></div>
-            <div className="flex justify-between gap-2"><dt className="text-gray-400">Transiciones del origen</dt><dd>{datos.totalesFila[celda.origen]}</dd></div>
-            <div className="flex justify-between gap-2"><dt className="text-gray-400">Frecuencia histórica</dt><dd>{porcentaje(frecuenciaCondicional(datos,celda.origen,celda.destino))}</dd></div>
+            <div className="flex justify-between gap-2"><dt className="text-gray-400">Veces que salió {celda.destino} después del {celda.origen}</dt><dd>{seleccionado}</dd></div>
+            <div className="flex justify-between gap-2"><dt className="text-gray-400">Resultados registrados después del {celda.origen}</dt><dd>{datos.totalesFila[celda.origen]}</dd></div>
+            <div className="flex justify-between gap-2"><dt className="text-gray-400">Porcentaje histórico</dt><dd>{porcentaje(frecuenciaCondicional(datos,celda.origen,celda.destino))}</dd></div>
           </dl></> : <p className="text-xs text-gray-400 mt-3">Seleccioná una celda para consultar el conteo y su denominador.</p>}
           <p className="text-xs text-amber-300 mt-4">Las filas con pocos datos son inestables. Una celda vacía no significa que el resultado sea imposible.</p>
         </aside>

@@ -3,11 +3,21 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { NUMEROS_INICIALES, ROULETTE_WHEEL } from './ruletaDatos';
 import { analizar } from './analisis';
 import Laboratorio from './Laboratorio';
+import Backtesting from './BacktestingPanel';
+import MonteCarloPanel from './MonteCarloPanel';
+import SesionesPanel, { BarraContexto } from './SesionesPanel';
+import PanelesRedimensionables from './PanelesRedimensionables';
+import GraficoHistorial from './GraficoHistorial';
+import { HistorialAdaptable, TarjetaPlegable, useTarjetasPlegadas } from './EstadisticasLaterales';
+import type { TarjetaId } from './preferenciasEstadisticas';
+import { cargarColeccion, guardarColeccion, importarDatos, exportarColeccion, sesionActiva, seleccionarSesion, nuevaSesion, editarSesion, eliminarSesion, modificarHistorial, registrarCambio, anularCambioPendiente, observarRebote } from './sesiones';
+import type { TipoCambio, Rebote } from './sesiones';
+import type { EstadoHistorial } from './historial';
 import type { VistaLaboratorio } from './Laboratorio';
 import {
-  agregarTirada, borrarTirada, cambiarSentidoProxima, cargarEstado,
+  agregarTirada, borrarTirada, cambiarSentidoProxima,
   construirDesdeIniciales, corregirUltima, deshacerUltima, estadoVacio,
-  exportarJSON, guardarEstado, importarJSON, invertirSentidos,
+  invertirSentidos,
   omitirTirada, parsearNumeroManual, puedeDeshacer,
 } from './historial';
 
@@ -27,11 +37,15 @@ const colorTextoRuleta = (n: number) => {
 };
 
 export default function App() {
-  // Estado único: historial y dirección se guardan siempre juntos.
-  const [cargaInicial] = useState(() => cargarEstado({
+  // La colección guarda sesiones, historial y contexto en una sola escritura.
+  const [cargaInicial] = useState(() => cargarColeccion({
     getItem: (key) => window.localStorage.getItem(key),
   }));
-  const [estado, setEstado] = useState(cargaInicial.estado);
+  const [coleccion, setColeccion] = useState(cargaInicial.coleccion);
+  const sesion = sesionActiva(coleccion);
+  const estado = sesion.estado;
+  const setEstado = (fn: (e: EstadoHistorial) => EstadoHistorial) =>
+    setColeccion(prev => modificarHistorial(prev, fn));
   const { historial, sentidoProxima, siguienteSecuencia } = estado;
   const [bloqueoGuardado, setBloqueoGuardado] = useState(cargaInicial.error);
   const [errorGuardado, setErrorGuardado] = useState<string | null>(null);
@@ -40,7 +54,7 @@ export default function App() {
   const huecos = siguienteSecuencia - historial.length;
   const ultimoConocido = puedeDeshacer(estado);
 
-  const [vista, setVista] = useState<'cilindro' | VistaLaboratorio>('cilindro');
+  const [vista, setVista] = useState<'cilindro' | 'backtesting' | 'montecarlo' | 'sesiones' | VistaLaboratorio>('cilindro');
   const [inputVal, setInputVal] = useState<string>('');
   const [corrigiendo, setCorrigiendo] = useState<boolean>(false);
   const [modalHistorial, setModalHistorial] = useState<boolean>(false);
@@ -48,6 +62,8 @@ export default function App() {
   const [numeroHover, setNumeroHover] = useState<number | null>(null);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const { plegadas, alternar } = useTarjetasPlegadas();
+  const alternarTarjeta = (id:TarjetaId) => { setNumeroHover(null); alternar(id); };
 
   // Al pasar el mouse marca temporalmente todos los iguales; si no hay hover mantiene el clicado
   const numeroActivo = numeroHover !== null ? numeroHover : numeroMarcado;
@@ -55,12 +71,12 @@ export default function App() {
   useEffect(() => {
     if (bloqueoGuardado) return;
     try {
-      guardarEstado({ setItem: (key, value) => window.localStorage.setItem(key, value) }, estado);
+      guardarColeccion({ setItem: (key, value) => window.localStorage.setItem(key, value) }, coleccion);
       setErrorGuardado(null);
     } catch {
       setErrorGuardado('No se pudo guardar en el navegador. Exportá el JSON para conservar los cambios.');
     }
-  }, [estado, bloqueoGuardado]);
+  }, [coleccion, bloqueoGuardado]);
 
   const analisis = useMemo(() => analizar(estado), [estado]);
 
@@ -196,16 +212,16 @@ export default function App() {
   };
 
   const borrarTodo = () => {
-    if (!window.confirm('¿Borrar todo el historial y sus huecos?')) return;
-    setEstado(prev => estadoVacio(prev.sentidoProxima));
+    if (!window.confirm('¿Borrar el historial y las observaciones de la sesión activa? Las demás sesiones se conservan.')) return;
+    setColeccion(prev => modificarHistorial(prev,e=>estadoVacio(e.sentidoProxima),true));
     limpiarInterfaz();
     setMensaje('Historial vacío.');
     inputRef.current?.focus();
   };
 
   const cargarIniciales = () => {
-    if (!window.confirm('¿Reemplazar el historial actual por los números iniciales?')) return;
-    setEstado(construirDesdeIniciales());
+    if (!window.confirm('¿Reemplazar el historial y contexto de la sesión activa por los números iniciales?')) return;
+    setColeccion(prev => modificarHistorial(prev,()=>construirDesdeIniciales(),true));
     setBloqueoGuardado(null);
     limpiarInterfaz();
     setMensaje('Historial inicial cargado.');
@@ -228,11 +244,11 @@ export default function App() {
   };
 
   const descargarHistorial = () => {
-    const blob = new Blob([exportarJSON(estado)], { type: 'application/json' });
+    const blob = new Blob([exportarColeccion(coleccion)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const enlace = document.createElement('a');
     enlace.href = url;
-    enlace.download = 'la-rula-historial.json';
+    enlace.download = 'la-rula-sesiones.json';
     document.body.appendChild(enlace);
     enlace.click();
     enlace.remove();
@@ -244,16 +260,43 @@ export default function App() {
     e.target.value = '';
     if (!archivo) return;
     try {
-      const nuevo = importarJSON(await archivo.text());
-      if (!window.confirm(`¿Reemplazar el historial por las ${nuevo.historial.length} tiradas de este archivo?`)) return;
-      setEstado(nuevo);
+      const nuevo = importarDatos(await archivo.text());
+      if(nuevo.tipo==='coleccion'){
+        if (!window.confirm(`¿Reemplazar TODA la colección actual por las ${nuevo.coleccion.sesiones.length} sesiones del archivo? Exportá tu respaldo primero.`)) return;
+        setColeccion(nuevo.coleccion);
+      } else {
+        if (!window.confirm(`¿Importar las ${nuevo.estado.historial.length} tiradas como una sesión independiente?`)) return;
+        setColeccion(prev=>nuevaSesion(prev,`Historial importado ${prev.siguienteId}`,'',nuevo.estado));
+      }
       setBloqueoGuardado(null);
       limpiarInterfaz();
-      setMensaje('Historial importado correctamente.');
+      setMensaje('Datos importados correctamente.');
       inputRef.current?.focus();
     } catch (error) {
       setMensaje(error instanceof Error ? error.message : 'No se pudo importar el archivo.');
     }
+  };
+
+  const cambiarSesion = (id:number)=>{
+    setColeccion(prev=>seleccionarSesion(prev,id));limpiarInterfaz();setModalHistorial(false);setMensaje('');inputRef.current?.focus();
+  };
+  const crearSesion = ()=>{
+    const nombre=window.prompt('Nombre de la nueva sesión',`Sesión ${coleccion.siguienteId}`);
+    if(nombre===null)return;
+    if(!nombre.trim()||nombre.length>100){setMensaje('Ingresá un nombre de 1 a 100 caracteres.');return;}
+    setColeccion(prev=>nuevaSesion(prev,nombre));limpiarInterfaz();setModalHistorial(false);setMensaje('Nueva sesión vacía. La anterior se conserva.');inputRef.current?.focus();
+  };
+  const cambiarContexto=(tipo:TipoCambio)=>{
+    setColeccion(prev=>registrarCambio(prev,tipo));inputRef.current?.focus();
+  };
+  const anularContexto=(tipo:TipoCambio)=>{
+    setColeccion(prev=>anularCambioPendiente(prev,tipo));inputRef.current?.focus();
+  };
+  const registrarRebote=(seq:number,r:Rebote|null)=>setColeccion(prev=>observarRebote(prev,seq,r));
+  const quitarSesion=(id:number)=>{
+    const elegida=coleccion.sesiones.find(s=>s.id===id);
+    if(!elegida||!window.confirm(`¿Eliminar la sesión "${elegida.nombre}" y sus observaciones? Esta acción no se puede deshacer sin un respaldo.`))return;
+    setColeccion(prev=>eliminarSesion(prev,id));limpiarInterfaz();setModalHistorial(false);
   };
 
   const toggleMarcarNumero = (num: number) => {
@@ -267,16 +310,13 @@ export default function App() {
 
   const listaCompleta = [...historial].reverse();
   const secuenciasRegistradas = new Set(historial.map(t => t.secuencia));
-  const filaSuperior12 = listaCompleta.slice(0, 12);
-  // Vista compacta sin scroll (6 filas x 12 columnas = 72)
-  const grillaCompacta = listaCompleta.slice(12, 12 + 72);
 
   return (
     <div className="h-screen w-screen overflow-hidden bg-gray-950 text-gray-100 p-3 box-border flex flex-col gap-3">
       {/* Barra superior */}
       <div className="bg-gray-900 border border-gray-800 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="flex flex-wrap items-center gap-2.5">
-          <h1 className="text-base font-bold text-white tracking-tight">La-Rula <span className="text-gray-500 text-[10px]">1.2</span></h1>
+          <h1 className="text-base font-bold text-white tracking-tight">La-Rula <span className="text-gray-500 text-[10px]">2.0.4</span></h1>
 
           <button
             type="button"
@@ -397,26 +437,32 @@ export default function App() {
       </div>
 
       <nav aria-label="Secciones de La-Rula" className="flex flex-wrap items-center gap-2 shrink-0">
-        {(['cilindro', 'estadisticas', 'transiciones'] as const).map(seccion => (
+        {(['cilindro', 'estadisticas', 'transiciones', 'backtesting', 'montecarlo', 'sesiones'] as const).map(seccion => (
           <button key={seccion} type="button" aria-pressed={vista === seccion}
             onClick={() => { setVista(seccion); setNumeroHover(null); }}
             className={`px-4 py-2 rounded-xl text-xs font-semibold border transition-colors ${vista === seccion ? 'bg-cyan-950 border-cyan-500 text-cyan-200' : 'bg-gray-900 border-gray-800 text-gray-300 hover:bg-gray-800'}`}>
-            {seccion === 'cilindro' ? 'Cilindro y tapete' : seccion === 'estadisticas' ? 'Estadísticas' : 'Transiciones'}
+            {seccion === 'cilindro' ? 'Cilindro y tapete' : seccion === 'estadisticas' ? 'Estadísticas' : seccion === 'transiciones' ? 'Transiciones' : seccion === 'backtesting' ? 'Backtesting' : seccion === 'montecarlo' ? 'Monte Carlo' : 'Sesiones'}
           </button>
         ))}
+        <span className="text-xs text-gray-400 ml-auto">{sesion.nombre}{sesion.mesa?` · ${sesion.mesa}`:''}</span>
       </nav>
-      <div className={vista === 'cilindro' ? 'hidden' : 'flex flex-1 min-h-0 flex-col'}>
+      {vista==='cilindro' && <BarraContexto coleccion={coleccion} onSeleccionar={cambiarSesion} onNueva={crearSesion} onCambio={cambiarContexto} onAnular={anularContexto} onRebote={(seq,r)=>{registrarRebote(seq,r);inputRef.current?.focus();}} />}
+      <div className={vista === 'estadisticas' || vista === 'transiciones' ? 'flex flex-1 min-h-0 flex-col' : 'hidden'}>
         <Laboratorio estado={estado} vista={vista === 'transiciones' ? 'transiciones' : 'estadisticas'} />
       </div>
 
-      {/* Área principal: 75% Izquierda (Cilindro + Tapete) / 25% Derecha (Reglas + Historial) */}
-      <div className={vista === 'cilindro' ? "flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3" : "hidden"}>
-        {/* IZQUIERDA (75% = 9/12): Cilindro y Tapete LADO A LADO */}
-        <div className="lg:col-span-9 flex flex-col gap-3 h-full min-h-0">
-          <div className="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-12 gap-3">
-            {/* Cilindro grande */}
-            <div className="xl:col-span-5 bg-gray-900 border border-gray-800 rounded-2xl p-3 flex items-center justify-center overflow-hidden min-h-0">
-              <svg viewBox="0 0 400 400" className="w-full h-full max-w-[440px] max-h-[440px] aspect-square">
+      {vista === 'backtesting' && <Backtesting estado={estado} />}
+      {vista === 'montecarlo' && <MonteCarloPanel estado={estado} />}
+      {vista === 'sesiones' && <SesionesPanel key={sesion.id} coleccion={coleccion} onSeleccionar={cambiarSesion} onNueva={crearSesion}
+        onEditar={(n,m)=>setColeccion(prev=>editarSesion(prev,n,m))} onEliminar={quitarSesion} onRebote={registrarRebote} />}
+
+      {/* Área principal redimensionable: los tres contenidos conservan su lógica. */}
+      <div className={vista === 'cilindro' ? 'flex flex-col flex-1 min-h-0 min-w-0' : 'hidden'}>
+        <PanelesRedimensionables
+          grafico={<GraficoHistorial key={sesion.id} estado={estado} numeroActivo={numeroActivo} onHover={setNumeroHover} onMarcar={toggleMarcarNumero} />}
+          cilindro={(
+            <div className="flex flex-1 min-w-0 min-h-[280px] lg:min-h-0 items-center justify-center p-3 overflow-hidden">
+              <svg viewBox="0 0 400 400" preserveAspectRatio="xMidYMid meet" className="w-full max-w-full aspect-square lg:h-full lg:max-h-full min-w-0 min-h-0">
                 <circle cx="200" cy="200" r="192" fill="#0b1220" stroke="#334155" strokeWidth="2" />
                 <circle cx="200" cy="200" r="122" fill="#0f172a" stroke="#1e293b" strokeWidth="2" />
 
@@ -499,16 +545,13 @@ export default function App() {
                 </text>
               </svg>
             </div>
-
-            {/* Tapete de apuestas con proporción real (centrado, sin estirarse) */}
-            <div className="xl:col-span-7 bg-gray-900 border border-gray-800 rounded-2xl p-4 flex flex-col justify-center min-h-0">
-              <div className="text-[11px] font-bold uppercase text-gray-400 mb-3 flex items-center justify-between">
-                <span>Tablero de apuestas</span>
-                <span className="text-[10px] font-normal text-gray-500">Hover o clic para marcar todos</span>
-              </div>
+          )}
+          tapete={(
+            <div className="flex flex-col flex-1 min-w-0 min-h-0 p-3 lg:p-4 [container-type:inline-size]">
+              <div className="text-[10px] text-gray-500 mb-3">Hover o clic para marcar todos</div>
               <div
-                className="grid gap-1.5 w-full"
-                style={{ gridTemplateColumns: '48px repeat(12, minmax(0, 1fr))' }}
+                className="grid gap-1 w-full min-w-[345px] my-auto"
+                style={{ gridTemplateColumns: 'minmax(26px, 1.2fr) repeat(12, minmax(0, 1fr))' }}
               >
                 {(() => {
                   const st0 = getEstiloNumero(0);
@@ -545,6 +588,7 @@ export default function App() {
                         onMouseLeave={() => setNumeroHover(null)}
                         className="h-14 rounded-lg flex flex-col items-center justify-center font-bold text-sm relative border-2 transition-transform cursor-pointer"
                         style={{
+                          height: 'clamp(42px, 10cqw, 88px)',
                           backgroundColor: st.bg,
                           color: st.text,
                           borderColor: st.esMarcado || st.esUltimo ? '#ffffff' : st.border,
@@ -564,41 +608,13 @@ export default function App() {
                 )}
               </div>
             </div>
-          </div>
-
-          {/* Barra inferior compacta con leyenda */}
-          <div className="bg-gray-900 border border-gray-800 rounded-2xl px-3.5 py-2.5 shrink-0 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-            <div className="flex flex-wrap gap-x-3 gap-y-1 text-gray-300">
-              <span><strong className="text-green-400">■</strong> Post-último</span>
-              <span><strong style={{ color: '#39ff14' }}>■</strong> Post-último (2+)</span>
-              <span><strong className="text-yellow-500">■</strong> Post-vecino</span>
-              <span><strong style={{ color: '#ffff00' }}>■</strong> Post-vecino (2+)</span>
-              <span><strong className="text-amber-400">★</strong> Dorado (3+/20)</span>
-              <span><strong className="text-red-400">■</strong> Caliente</span>
-              <span><strong className="text-blue-400">■</strong> Frío</span>
-            </div>
-            <div className="text-gray-400 font-mono">
-              Vecinos de {analisis.ultimo ?? '-'}:{' '}
-              <strong className="text-yellow-300">
-                {analisis.vecinos.izquierda.join(', ') || '-'}
-              </strong>
-              {' | '}
-              <strong className="text-yellow-300">
-                {analisis.vecinos.derecha.join(', ') || '-'}
-              </strong>
-            </div>
-          </div>
-        </div>
-
-        {/* DERECHA (25% = 3/12): Reglas + Historial pequeño sin scroll */}
-        <div className="lg:col-span-3 bg-gray-900 border border-gray-800 rounded-2xl p-2.5 flex flex-col gap-2 h-full min-h-0 overflow-hidden">
-          <div className="bg-gray-800/80 rounded-xl p-2 border border-green-500/40 shrink-0">
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-[10px] font-bold uppercase text-green-400">
-                Post-{analisis.ultimo ?? '-'} ({sentidoProxima})
-              </span>
-              <span className="text-[9px] text-gray-400" title="Cantidad de transiciones válidas observadas; 2+ = chillón">n = {muestraPostUltimo}</span>
-            </div>
+          )}
+          estadisticas={(
+            <div className="p-2.5 flex flex-col gap-2 min-w-0 lg:h-full lg:min-h-0 lg:flex-1">
+          <div className={`flex flex-col gap-2 min-w-0 shrink-0 ${plegadas.historial?'lg:overflow-auto lg:min-h-0 lg:shrink':'lg:max-h-[calc(50%_-_4px)] lg:overflow-y-auto'}`}>
+          <TarjetaPlegable id="postUltimo" titulo={`Post-${analisis.ultimo ?? '-'} (${sentidoProxima})`} plegada={!!plegadas.postUltimo} onAlternar={()=>alternarTarjeta('postUltimo')}
+            className="bg-gray-800/80 p-2 border-green-500/40 shrink-0" claseTitulo="text-[10px] text-green-400"
+            extra={<span className="text-[9px] text-gray-400 shrink-0" title="Cantidad de transiciones válidas observadas; 2+ = chillón">n = {muestraPostUltimo}</span>}>
             <div className="flex flex-wrap gap-1">
               {postUltimoLista.length > 0 ? (
                 postUltimoLista.map(([num, count]) => (
@@ -622,15 +638,11 @@ export default function App() {
                 <span className="text-[11px] text-gray-500">Sin repeticiones</span>
               )}
             </div>
-          </div>
+          </TarjetaPlegable>
 
-          <div className="bg-gray-800/80 rounded-xl p-2 border border-yellow-400/40 shrink-0">
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-[10px] font-bold uppercase text-yellow-300">
-                Post-6 Vecinos ({sentidoProxima})
-              </span>
-              <span className="text-[9px] text-gray-400" title="Cantidad de transiciones válidas observadas; 2+ = chillón">n = {muestraPostVecinos}</span>
-            </div>
+          <TarjetaPlegable id="postVecinos" titulo={`Post-6 Vecinos (${sentidoProxima})`} plegada={!!plegadas.postVecinos} onAlternar={()=>alternarTarjeta('postVecinos')}
+            className="bg-gray-800/80 p-2 border-yellow-400/40 shrink-0" claseTitulo="text-[10px] text-yellow-300"
+            extra={<span className="text-[9px] text-gray-400 shrink-0" title="Cantidad de transiciones válidas observadas; 2+ = chillón">n = {muestraPostVecinos}</span>}>
             <div className="flex flex-wrap gap-1">
               {postVecinosLista.length > 0 ? (
                 postVecinosLista.map(([num, count]) => (
@@ -654,12 +666,10 @@ export default function App() {
                 <span className="text-[11px] text-gray-500">Sin repeticiones</span>
               )}
             </div>
-          </div>
+          </TarjetaPlegable>
 
-          <div className="bg-gray-800/80 rounded-xl p-2 border border-amber-400/60 shrink-0">
-            <div className="text-[10px] font-bold uppercase text-amber-300 mb-1">
-              ★ Dorados (3+ en últ. 20)
-            </div>
+          <TarjetaPlegable id="dorados" titulo="★ Dorados (3+ en últ. 20)" plegada={!!plegadas.dorados} onAlternar={()=>alternarTarjeta('dorados')}
+            className="bg-gray-800/80 p-2 border-amber-400/60 shrink-0" claseTitulo="text-[10px] text-amber-300">
             <div className="flex flex-wrap gap-1">
               {analisis.dorados.length > 0 ? (
                 analisis.dorados.map((num) => (
@@ -678,11 +688,11 @@ export default function App() {
                 <span className="text-[11px] text-gray-500">Ninguno llega a 3</span>
               )}
             </div>
-          </div>
+          </TarjetaPlegable>
 
-          <div className="grid grid-cols-2 gap-1.5 shrink-0">
-            <div className="bg-gray-800/80 rounded-xl p-2 border border-red-500/40">
-              <div className="text-[9px] font-bold uppercase text-red-400 mb-1">5 Calientes</div>
+          <div className="grid grid-cols-2 gap-1.5 shrink-0 items-start">
+            <TarjetaPlegable id="calientes" titulo="5 Calientes" plegada={!!plegadas.calientes} onAlternar={()=>alternarTarjeta('calientes')}
+              className="bg-gray-800/80 p-2 border-red-500/40" claseTitulo="text-[9px] text-red-400">
               <div className="flex flex-wrap gap-1">
                 {analisis.calientes.map((n) => (
                   <button
@@ -697,10 +707,10 @@ export default function App() {
                   </button>
                 ))}
               </div>
-            </div>
+            </TarjetaPlegable>
 
-            <div className="bg-gray-800/80 rounded-xl p-2 border border-blue-500/40">
-              <div className="text-[9px] font-bold uppercase text-blue-400 mb-1">5 Fríos</div>
+            <TarjetaPlegable id="frios" titulo="5 Fríos" plegada={!!plegadas.frios} onAlternar={()=>alternarTarjeta('frios')}
+              className="bg-gray-800/80 p-2 border-blue-500/40" claseTitulo="text-[9px] text-blue-400">
               <div className="flex flex-wrap gap-1">
                 {analisis.frios.map((n) => (
                   <button
@@ -715,92 +725,43 @@ export default function App() {
                   </button>
                 ))}
               </div>
+            </TarjetaPlegable>
+          </div>
+          </div>
+
+          <TarjetaPlegable id="historial" titulo={`Historial (${historial.length})`} plegada={!!plegadas.historial} onAlternar={()=>alternarTarjeta('historial')}
+            className={`bg-[#121212] p-2 border-neutral-800 ${plegadas.historial?'shrink-0':'h-[280px] shrink-0 lg:h-auto lg:min-h-0 lg:flex-1'}`}
+            claseTitulo="text-[10px] text-neutral-300"
+            acciones={<button type="button" onClick={()=>setModalHistorial(true)} className="shrink-0 text-[10px] text-cyan-300 font-mono hover:text-cyan-100 focus-visible:outline focus-visible:outline-cyan-400">Abrir todo ↗</button>}>
+            <HistorialAdaptable tiradas={listaCompleta} secuencias={secuenciasRegistradas} numeroActivo={numeroActivo}
+              ultimoConocido={ultimoConocido} onMarcar={toggleMarcarNumero} onHover={setNumeroHover} onBorrar={borrarPorSecuencia} colorTexto={colorTextoRuleta}/>
+          </TarjetaPlegable>
+        </div>
+          )}
+          leyenda={(
+            <div className="bg-gray-900 border border-gray-800 rounded-2xl px-3.5 py-2.5 shrink-0 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div className="flex flex-wrap gap-x-3 gap-y-1 text-gray-300">
+              <span><strong className="text-green-400">■</strong> Post-último</span>
+              <span><strong style={{ color: '#39ff14' }}>■</strong> Post-último (2+)</span>
+              <span><strong className="text-yellow-500">■</strong> Post-vecino</span>
+              <span><strong style={{ color: '#ffff00' }}>■</strong> Post-vecino (2+)</span>
+              <span><strong className="text-amber-400">★</strong> Dorado (3+/20)</span>
+              <span><strong className="text-red-400">■</strong> Caliente</span>
+              <span><strong className="text-blue-400">■</strong> Frío</span>
+            </div>
+            <div className="text-gray-400 font-mono">
+              Vecinos de {analisis.ultimo ?? '-'}:{' '}
+              <strong className="text-yellow-300">
+                {analisis.vecinos.izquierda.join(', ') || '-'}
+              </strong>
+              {' | '}
+              <strong className="text-yellow-300">
+                {analisis.vecinos.derecha.join(', ') || '-'}
+              </strong>
             </div>
           </div>
-
-          {/* Historial compacto SIN SCROLL con hover que marca todos los iguales */}
-          <div className="flex-1 min-h-0 bg-[#121212] rounded-xl p-2 border border-neutral-800 flex flex-col overflow-hidden">
-            <button
-              type="button"
-              onClick={() => setModalHistorial(true)}
-              className="flex items-center justify-between mb-1.5 w-full text-left cursor-pointer hover:text-cyan-300 transition-colors shrink-0"
-            >
-              <span className="text-[10px] font-bold uppercase text-neutral-300">
-                Historial ({historial.length})
-              </span>
-              <span className="text-[10px] text-cyan-300 font-mono">
-                Abrir todo ↗
-              </span>
-            </button>
-
-            {listaCompleta.length > 0 ? (
-              <div className="flex-1 min-h-0 overflow-hidden space-y-1">
-                <div className="grid grid-cols-12 gap-[2px]">
-                  {filaSuperior12.map((t, i) => {
-                    const esUltimo = i === 0 && ultimoConocido;
-                    const marcado = numeroActivo === t.numero;
-                const hayHuecoAntes = t.secuencia > 0 && !secuenciasRegistradas.has(t.secuencia - 1);
-                    return (
-                      <button
-                        key={`top-${t.secuencia}-${t.numero}`}
-                        type="button"
-                        onClick={() => toggleMarcarNumero(t.numero)}
-                        onMouseEnter={() => setNumeroHover(t.numero)}
-                        onMouseLeave={() => setNumeroHover(null)}
-                        onContextMenu={(e) => {
-                          e.preventDefault();
-                          borrarPorSecuencia(t.secuencia);
-                        }}
-                        className={`h-6 flex items-center justify-center text-[10px] font-medium font-mono rounded-[2px] border transition-colors cursor-pointer ${
-                          marcado
-                            ? 'bg-white/80 border-white text-black font-bold'
-                            : esUltimo
-                            ? 'bg-white/40 border-white/80 text-white'
-                            : 'bg-transparent border-transparent'
-                        } ${marcado || esUltimo ? '' : colorTextoRuleta(t.numero)}`}
-                      >
-                        {t.numero}{hayHuecoAntes && <span className="text-amber-400 text-[8px]" aria-label="Hueco previo">·</span>}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {grillaCompacta.length > 0 && (
-                  <div className="grid grid-cols-12 gap-[2px]">
-                    {grillaCompacta.map((t) => {
-                      const marcado = numeroActivo === t.numero;
-                      const hayHuecoAntes = t.secuencia > 0 && !secuenciasRegistradas.has(t.secuencia - 1);
-                      return (
-                        <button
-                          key={`grid-${t.secuencia}-${t.numero}`}
-                          type="button"
-                          onClick={() => toggleMarcarNumero(t.numero)}
-                          onMouseEnter={() => setNumeroHover(t.numero)}
-                          onMouseLeave={() => setNumeroHover(null)}
-                          onContextMenu={(e) => {
-                            e.preventDefault();
-                            borrarPorSecuencia(t.secuencia);
-                          }}
-                          className={`h-5 flex items-center justify-center text-[10px] font-mono border transition-colors cursor-pointer ${
-                            marcado
-                              ? 'bg-white/80 border-white text-black font-bold'
-                              : 'bg-[#181818] border-[#2f2f2f]'
-                          } ${marcado ? '' : colorTextoRuleta(t.numero)}`}
-                        >
-                          {t.numero}{hayHuecoAntes && <span className="text-amber-400 text-[8px]" aria-label="Hueco previo">·</span>}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            ) : (
-              <p className="text-xs text-neutral-500">
-                Cargá tu primer número arriba (0-36) y apretá Enter.
-              </p>
-            )}
-          </div>
-        </div>
+          )}
+        />
       </div>
 
       {/* Cuadro modal con TODO el historial sin scroll interno */}

@@ -1,0 +1,25 @@
+# Dependencias
+node_modules/
+
+# Compilación
+dist/
+dist-ssr/
+
+# Variables de entorno
+.env
+.env.*
+!.env.example
+
+# Herramientas de desarrollo
+.gentle/
+.vscode/
+.idea/
+
+# Archivos del sistema
+.DS_Store
+
+# Logs
+*.log
+
+# Herramientas locales
+.atl/
