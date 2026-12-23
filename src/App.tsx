@@ -8,12 +8,13 @@ import MonteCarloPanel from './MonteCarloPanel';
 import SesionesPanel, { BarraContexto } from './SesionesPanel';
 import PanelesRedimensionables from './PanelesRedimensionables';
 import GraficoHistorial from './GraficoHistorial';
+import NavegacionLaRula, { Desplegable, Icono } from './NavegacionLaRula';
+import type { Seccion } from './navegacion';
 import { HistorialAdaptable, TarjetaPlegable, useTarjetasPlegadas } from './EstadisticasLaterales';
 import type { TarjetaId } from './preferenciasEstadisticas';
 import { cargarColeccion, guardarColeccion, importarDatos, exportarColeccion, sesionActiva, seleccionarSesion, nuevaSesion, editarSesion, eliminarSesion, modificarHistorial, registrarCambio, anularCambioPendiente, observarRebote } from './sesiones';
 import type { TipoCambio, Rebote } from './sesiones';
 import type { EstadoHistorial } from './historial';
-import type { VistaLaboratorio } from './Laboratorio';
 import {
   agregarTirada, borrarTirada, cambiarSentidoProxima,
   construirDesdeIniciales, corregirUltima, deshacerUltima, estadoVacio,
@@ -54,7 +55,8 @@ export default function App() {
   const huecos = siguienteSecuencia - historial.length;
   const ultimoConocido = puedeDeshacer(estado);
 
-  const [vista, setVista] = useState<'cilindro' | 'backtesting' | 'montecarlo' | 'sesiones' | VistaLaboratorio>('cilindro');
+  const [vista, setVista] = useState<Seccion>('cilindro');
+  const [menuAbierto,setMenuAbierto]=useState<'acciones'|'contexto'|null>(null);
   const [inputVal, setInputVal] = useState<string>('');
   const [corrigiendo, setCorrigiendo] = useState<boolean>(false);
   const [modalHistorial, setModalHistorial] = useState<boolean>(false);
@@ -311,142 +313,67 @@ export default function App() {
   const listaCompleta = [...historial].reverse();
   const secuenciasRegistradas = new Set(historial.map(t => t.secuencia));
 
+  const cerrarMenu=()=>setMenuAbierto(null);
+  const ejecutarAccion=(fn:()=>void)=>{cerrarMenu();fn();};
+  const botonAccion="w-full text-left px-3 py-2 rounded-lg text-xs text-slate-200 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-amber-300";
   return (
-    <div className="h-screen w-screen overflow-hidden bg-gray-950 text-gray-100 p-3 box-border flex flex-col gap-3">
-      {/* Barra superior */}
-      <div className="bg-gray-900 border border-gray-800 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h1 className="text-base font-bold text-white tracking-tight">La-Rula <span className="text-gray-500 text-[10px]">2.0.4</span></h1>
-
-          <button
-            type="button"
-            onClick={() => setEstado(cambiarSentidoProxima)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${
-              sentidoProxima === 'horario'
-                ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
-                : 'bg-sky-500/20 border-sky-400 text-sky-300'
-            }`}
-          >
-            Próxima bola: {sentidoProxima === 'horario' ? '↻ Horario' : '↺ Antihorario'}
-          </button>
-
-          <button
-            type="button"
-            onClick={invertirTodosLosSentidos}
-            disabled={historial.length === 0}
-            className="px-2.5 py-1.5 rounded-xl text-xs bg-gray-800 border border-gray-700 text-gray-300 hover:bg-gray-700 disabled:opacity-40"
-            title="Invertir horario ⇄ antihorario en todo el historial (sin cambiar la próxima bola)"
-          >
-            ⇄ Invertir todo
-          </button>
-
-          <span className="text-xs text-gray-400">
-            Último:{' '}
-            <strong className="text-white text-sm font-mono">
-              {analisis.ultimo ?? '-'}
-            </strong>{' '}
-            ({historial.length} tiradas registradas{huecos > 0 ? `, ${huecos} sin resultado` : ''})
-          </span>
-
-          {numeroMarcado !== null && (
-            <button
-              type="button"
-              onClick={() => setNumeroMarcado(null)}
-              className="px-2 py-1 rounded-lg bg-white/20 border border-white/60 text-white text-xs font-mono hover:bg-white/30"
-            >
-              Fijado: {numeroMarcado} ×
-            </button>
-          )}
+    <NavegacionLaRula vista={vista} onVista={seccion=>{setVista(seccion);setNumeroHover(null);cerrarMenu();}}
+      entrada={(
+        <div className="flex items-center gap-1 shrink-0">
+          <form onSubmit={agregarNumero} className="flex items-center gap-1">
+            <input ref={inputRef} autoFocus type="number" min={0} max={36} step={1} required aria-label={corrigiendo?'Número para corregir última tirada':'Número de ruleta'} value={inputVal}
+              onChange={e=>setInputVal(e.target.value)} placeholder="0–36"
+              className={`w-[58px] sm:w-[70px] h-9 px-1 rounded-lg bg-[#090e17] border text-sm text-center font-mono text-white focus:outline-none ${corrigiendo?'border-amber-400':'border-slate-600 focus:border-emerald-400'}`}/>
+            <button type="submit" className={`h-9 px-2.5 rounded-lg text-xs font-bold whitespace-nowrap ${corrigiendo?'bg-amber-400 hover:bg-amber-300 text-gray-950':'bg-emerald-500 hover:bg-emerald-400 text-gray-950'}`}>{corrigiendo?'Guardar':'Añadir'}</button>
+          </form>
+          <Desplegable id="menu-acciones" abierto={menuAbierto==='acciones'} onAlternar={()=>setMenuAbierto(v=>v==='acciones'?null:'acciones')} onCerrar={cerrarMenu}
+            etiqueta="Más acciones del historial" disparador={<Icono id="chevron" className="w-4 h-4"/>}>
+            <button type="button" className={botonAccion} disabled={!ultimoConocido} onClick={()=>ejecutarAccion(()=>{setCorrigiendo(c=>!c);inputRef.current?.focus();})}>{corrigiendo?'Cancelar corrección':'Corregir último'}</button>
+            <button type="button" className={botonAccion} disabled={!ultimoConocido} onClick={()=>ejecutarAccion(deshacerUltimo)}>Deshacer</button>
+            <button type="button" className={botonAccion} onClick={()=>ejecutarAccion(registrarHueco)}>Tirada perdida</button>
+            <div className="my-1 border-t border-slate-700"/>
+            <button type="button" className={botonAccion} onClick={()=>ejecutarAccion(cargarIniciales)}>Cargar {NUMEROS_INICIALES.length}</button>
+            <button type="button" className={botonAccion} onClick={()=>ejecutarAccion(()=>archivoRef.current?.click())}>Importar JSON</button>
+            <button type="button" className={botonAccion} onClick={()=>ejecutarAccion(descargarHistorial)}>Exportar JSON</button>
+            <div className="my-1 border-t border-slate-700"/>
+            <button type="button" disabled={siguienteSecuencia===0} className="w-full rounded-lg px-3 py-2 text-left text-xs text-red-300 hover:bg-red-900/30 disabled:opacity-40" onClick={()=>ejecutarAccion(borrarTodo)}>Borrar todo</button>
+          </Desplegable>
+          <input ref={archivoRef} type="file" accept=".json,application/json" onChange={leerHistorial} className="hidden"/>
         </div>
-
-        <form onSubmit={agregarNumero} className="flex flex-wrap items-center gap-2">
-          <input
-            ref={inputRef}
-            autoFocus
-            type="number"
-            min={0}
-            max={36}
-            step={1}
-            required
-            aria-label="Número de ruleta"
-            value={inputVal}
-            onChange={(e) => setInputVal(e.target.value)}
-            placeholder={corrigiendo ? 'Corregir último' : '0-36'}
-            className="w-24 px-2.5 py-1.5 rounded-xl bg-gray-800 border border-gray-700 text-sm text-center font-mono text-white focus:outline-none focus:border-emerald-400"
-          />
-          <button
-            type="submit"
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold ${
-              corrigiendo
-                ? 'bg-amber-500 hover:bg-amber-400 text-gray-950'
-                : 'bg-emerald-500 hover:bg-emerald-400 text-gray-950'
-            }`}
-          >
-            {corrigiendo ? 'Guardar corrección' : 'Añadir'}
+      )}
+      direccion={(
+        <div className="flex items-center gap-1 shrink-0">
+          <button type="button" onClick={()=>setEstado(cambiarSentidoProxima)} aria-label={`Próxima bola: ${sentidoProxima}. Cambiar sentido`} title={`Próxima bola: ${sentidoProxima}. Cambiar sentido`}
+            className={`h-9 flex items-center gap-1 px-2 rounded-lg text-xs font-semibold border whitespace-nowrap ${sentidoProxima==='horario'?'bg-emerald-500/10 border-emerald-500/50 text-emerald-300':'bg-sky-500/10 border-sky-500/50 text-sky-300'}`}>
+            <span className="hidden xl:inline text-[10px] font-normal opacity-80">Próxima</span><span>{sentidoProxima==='horario'?'↻ Horario':'↺ Antihorario'}</span>
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setCorrigiendo((c) => !c);
-              inputRef.current?.focus();
-            }}
-            disabled={!ultimoConocido}
-            className={`px-2.5 py-1.5 rounded-xl text-xs border disabled:opacity-40 ${
-              corrigiendo
-                ? 'bg-amber-500/20 border-amber-400 text-amber-300'
-                : 'bg-gray-800 border-gray-700 text-gray-300 hover:bg-gray-700'
-            }`}
-          >
-            Corregir
+          <button type="button" onClick={invertirTodosLosSentidos} disabled={historial.length===0} aria-label="Invertir todos los sentidos registrados" title="Invertir todo el historial sin cambiar la próxima bola"
+            className="h-9 px-2 rounded-lg border border-slate-700 bg-[#17212e] text-slate-300 hover:bg-slate-700 disabled:opacity-40 focus-visible:outline focus-visible:outline-amber-300">
+            <Icono id="invertir" className="w-4 h-4"/>
           </button>
-          <button
-            type="button"
-            onClick={deshacerUltimo}
-            disabled={!ultimoConocido}
-            title="Retira la última entrada si corresponde a la última tirada registrada"
-            className="px-2.5 py-1.5 rounded-xl text-xs bg-gray-800 border border-gray-700 text-gray-300 hover:bg-gray-700 disabled:opacity-40"
-          >
-            Deshacer
-          </button>
-          <button
-            type="button"
-            onClick={borrarTodo}
-            disabled={siguienteSecuencia === 0}
-            className="px-2.5 py-1.5 rounded-xl text-xs bg-red-600/80 hover:bg-red-500 text-white font-medium disabled:opacity-40"
-          >
-            Borrar todo
-          </button>
-          <button
-            type="button"
-            onClick={cargarIniciales}
-            className="px-2.5 py-1.5 rounded-xl text-xs bg-gray-800 border border-gray-700 text-gray-400 hover:text-gray-200 hover:bg-gray-700"
-            title="Cargar lista base NUMEROS_INICIALES"
-          >
-            Cargar {NUMEROS_INICIALES.length}
-          </button>
-          <button type="button" onClick={registrarHueco} className="px-2.5 py-1.5 rounded-xl text-xs bg-gray-800 border border-gray-700 text-gray-300 hover:bg-gray-700" title="Registrar una tirada real cuyo resultado no conocés">Tirada perdida</button>
-          <button type="button" onClick={() => archivoRef.current?.click()} className="px-2.5 py-1.5 rounded-xl text-xs bg-gray-800 border border-gray-700 text-gray-300 hover:bg-gray-700">Importar JSON</button>
-          <button type="button" onClick={descargarHistorial} className="px-2.5 py-1.5 rounded-xl text-xs bg-gray-800 border border-gray-700 text-gray-300 hover:bg-gray-700">Exportar JSON</button>
-          <input ref={archivoRef} type="file" accept=".json,application/json" onChange={leerHistorial} className="hidden" />
-        </form>
-        {(bloqueoGuardado || errorGuardado || mensaje || (huecos > 0 && !ultimoConocido)) && (
-          <div className="w-full text-xs text-amber-300" role="status" aria-live="polite">
-            {[bloqueoGuardado, errorGuardado, mensaje, huecos > 0 && !ultimoConocido ? 'Último resultado desconocido: señales post-último y post-vecinos pausadas.' : null].filter(Boolean).join(' · ')}
-          </div>
-        )}
-      </div>
-
-      <nav aria-label="Secciones de La-Rula" className="flex flex-wrap items-center gap-2 shrink-0">
-        {(['cilindro', 'estadisticas', 'transiciones', 'backtesting', 'montecarlo', 'sesiones'] as const).map(seccion => (
-          <button key={seccion} type="button" aria-pressed={vista === seccion}
-            onClick={() => { setVista(seccion); setNumeroHover(null); }}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold border transition-colors ${vista === seccion ? 'bg-cyan-950 border-cyan-500 text-cyan-200' : 'bg-gray-900 border-gray-800 text-gray-300 hover:bg-gray-800'}`}>
-            {seccion === 'cilindro' ? 'Cilindro y tapete' : seccion === 'estadisticas' ? 'Estadísticas' : seccion === 'transiciones' ? 'Transiciones' : seccion === 'backtesting' ? 'Backtesting' : seccion === 'montecarlo' ? 'Monte Carlo' : 'Sesiones'}
-          </button>
-        ))}
-        <span className="text-xs text-gray-400 ml-auto">{sesion.nombre}{sesion.mesa?` · ${sesion.mesa}`:''}</span>
-      </nav>
-      {vista==='cilindro' && <BarraContexto coleccion={coleccion} onSeleccionar={cambiarSesion} onNueva={crearSesion} onCambio={cambiarContexto} onAnular={anularContexto} onRebote={(seq,r)=>{registrarRebote(seq,r);inputRef.current?.focus();}} />}
+        </div>
+      )}
+      contexto={(
+        <div className="flex items-center gap-1 shrink-0">
+          {numeroMarcado!==null&&<button type="button" onClick={()=>setNumeroMarcado(null)} className="rounded-lg px-2 h-9 bg-slate-700 text-xs font-mono" title="Liberar número fijado" aria-label={`Liberar marca ${numeroMarcado}`}>{numeroMarcado} ×</button>}
+          <Desplegable id="menu-contexto" abierto={menuAbierto==='contexto'} onAlternar={()=>setMenuAbierto(v=>v==='contexto'?null:'contexto')} onCerrar={cerrarMenu} etiqueta="Contexto de sesión y detalles del historial" ancho="amplio"
+            disparador={<><Icono id="contexto" className="w-4 h-4"/><span className="hidden xl:inline">Contexto</span></>}>
+            <div className="px-2 py-2 mb-1 rounded-lg bg-[#0c1320] text-xs text-slate-400">
+              <div className="font-semibold text-slate-200 mb-1 break-words">{sesion.nombre}{sesion.mesa?` · ${sesion.mesa}`:''}</div>
+              Último: <strong className="text-white font-mono">{analisis.ultimo??'—'}</strong> · {historial.length} tiradas registradas{huecos>0?` · ${huecos} sin resultado`:''}
+            </div>
+            <BarraContexto coleccion={coleccion} onSeleccionar={id=>ejecutarAccion(()=>cambiarSesion(id))} onNueva={()=>ejecutarAccion(crearSesion)} onCambio={cambiarContexto} onAnular={anularContexto} onRebote={(seq,r)=>{registrarRebote(seq,r);inputRef.current?.focus();}}/>
+          </Desplegable>
+        </div>
+      )}
+      estado={(bloqueoGuardado||errorGuardado||mensaje||(huecos>0&&!ultimoConocido))?(
+        <div className="flex items-start gap-2 px-3 py-1.5 bg-amber-950/30 border-b border-amber-900/50 text-[11px] text-amber-200 shrink-0" role="status" aria-live="polite">
+          <Icono id="info" className="w-4 h-4"/>
+          <span className="flex-1">{[bloqueoGuardado,errorGuardado,mensaje,huecos>0&&!ultimoConocido?'Último resultado desconocido: señales post-último y post-vecinos pausadas.':null].filter(Boolean).join(' · ')}</span>
+          {mensaje&&<button type="button" onClick={()=>setMensaje('')} aria-label="Cerrar mensaje"><Icono id="cerrar" className="w-4 h-4"/></button>}
+        </div>
+      ):null}
+    >
       <div className={vista === 'estadisticas' || vista === 'transiciones' ? 'flex flex-1 min-h-0 flex-col' : 'hidden'}>
         <Laboratorio estado={estado} vista={vista === 'transiciones' ? 'transiciones' : 'estadisticas'} />
       </div>
@@ -739,7 +666,7 @@ export default function App() {
         </div>
           )}
           leyenda={(
-            <div className="bg-gray-900 border border-gray-800 rounded-2xl px-3.5 py-2.5 shrink-0 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div className="bg-gray-900 border border-gray-800 rounded-xl px-2.5 py-1.5 shrink-0 flex flex-wrap items-center justify-between gap-1 text-[10px]">
             <div className="flex flex-wrap gap-x-3 gap-y-1 text-gray-300">
               <span><strong className="text-green-400">■</strong> Post-último</span>
               <span><strong style={{ color: '#39ff14' }}>■</strong> Post-último (2+)</span>
@@ -771,7 +698,7 @@ export default function App() {
           onClick={() => setModalHistorial(false)}
         >
           <div
-            className="bg-[#121212] border border-neutral-700 rounded-2xl p-5 w-full max-w-6xl max-h-[95vh] flex flex-col gap-3 shadow-2xl"
+            className="bg-[#121212] border border-neutral-700 rounded-2xl p-5 w-full max-w-6xl max-h-[95vh] flex flex-col gap-3 shadow-2xl overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-800 pb-3">
@@ -803,7 +730,7 @@ export default function App() {
               </div>
             </div>
 
-            <div className="grid gap-1" style={{ gridTemplateColumns: 'repeat(18, minmax(0, 1fr))' }}>
+            <div className="grid grid-cols-6 sm:grid-cols-12 lg:grid-cols-[repeat(18,minmax(0,1fr))] gap-1">
               {listaCompleta.map((t, i) => {
                 const esUltimo = i === 0 && ultimoConocido;
                 const marcado = numeroActivo === t.numero;
@@ -839,6 +766,6 @@ export default function App() {
           </div>
         </div>
       )}
-    </div>
+    </NavegacionLaRula>
   );
 }

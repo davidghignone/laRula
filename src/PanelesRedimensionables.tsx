@@ -89,9 +89,12 @@ export default function PanelesRedimensionables({cilindro,tapete,estadisticas,gr
     className={`${maximizado!==null&&maximizado!==id?'hidden':'flex'} min-w-0 min-h-0 flex-col rounded-2xl bg-gray-900 border border-gray-800 overflow-hidden lg:h-full ${id===3?'h-[220px] shrink-0':''}`}>
       <div className="shrink-0 bg-gray-900 border-b border-gray-800 px-3 py-1.5 flex items-center justify-between gap-2">
         <span className="text-xs font-semibold text-gray-300 truncate">{nombres[id]}</span>
+        <div className="flex items-center gap-1 shrink-0">
+        {(id===0||maximizado===id)&&<button type="button" onClick={reset} className="rounded px-2 py-1 text-xs text-gray-300 bg-gray-800 hover:bg-gray-700" title="Restablecer distribución" aria-label="Restablecer distribución">↺</button>}
         <button type="button" onClick={()=>alternarMax(id)} aria-pressed={maximizado===id}
           className="shrink-0 rounded px-2 py-1 text-xs text-gray-300 bg-gray-800 hover:bg-cyan-900 focus-visible:outline focus-visible:outline-cyan-400"
           title={maximizado===id?'Volver a cuatro paneles':`Ampliar ${nombres[id]}`}>{maximizado===id?'Restaurar ↙':'Ampliar ↗'}</button>
+        </div>
       </div>
       <div className={`flex flex-col min-w-0 flex-1 ${id===0?'min-h-[280px] lg:min-h-0':'min-h-0'} overflow-auto`}>{contenido}</div>
     </section>;
@@ -101,11 +104,7 @@ export default function PanelesRedimensionables({cilindro,tapete,estadisticas,gr
   const filas=maximizado===null?
     `minmax(0,${100-altura}fr) ${ANCHO_SEPARADOR}px minmax(125px,${altura}fr)`:'minmax(0,1fr)';
   return <div className="flex flex-col flex-1 min-h-0 min-w-0 gap-2 overflow-y-auto lg:overflow-hidden">
-    <div className="flex items-center justify-between shrink-0 gap-2 flex-wrap">
-      <span className="text-xs text-gray-400 hidden lg:inline">Arrastrá los separadores para ajustar ancho y altura.</span>
-      {aviso&&<span className="text-xs text-amber-300" role="status">{aviso}</span>}
-      <button type="button" onClick={reset} className="ml-auto text-xs rounded-lg border border-gray-700 bg-gray-800 px-3 py-1.5 text-gray-300 hover:bg-gray-700">Restablecer distribución</button>
-    </div>
+    {aviso&&<span className="text-xs text-amber-300" role="status">{aviso}</span>}
     <div ref={grid} className="flex flex-col gap-2 lg:grid lg:gap-0 lg:flex-1 lg:min-h-0 lg:overflow-hidden" style={{gridTemplateColumns:columnas,gridTemplateRows:filas}}>
       {panel(0,cilindro)}{separador(0)}{panel(1,tapete)}{separadorAltura}{panel(3,grafico)}{separador(1)}{panel(2,estadisticas)}
     </div>
