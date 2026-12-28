@@ -69,8 +69,8 @@ export default function NavegacionLaRula({vista,onVista,entrada,direccion,contex
     </aside>
     <div className="min-w-0 flex flex-1 flex-col overflow-hidden">
       <header className="relative z-30 flex flex-wrap lg:flex-nowrap items-center gap-x-2 gap-y-1.5 px-2.5 py-1.5 bg-[#101723] border-b border-slate-800 shrink-0 lg:min-h-[58px]">
-        <div className="flex items-center gap-1 shrink-0 lg:mr-1" aria-label="La-Rula 3.0.0">
-          {logo}<span className="hidden sm:inline font-bold tracking-tight text-sm whitespace-nowrap">La-Rula<span className="block text-[9px] font-normal text-slate-500">v3.0.0</span></span>
+        <div className="flex items-center gap-1 shrink-0 lg:mr-1" aria-label="La-Rula 3.1.0">
+          {logo}<span className="hidden sm:inline font-bold tracking-tight text-sm whitespace-nowrap">La-Rula<span className="block text-[9px] font-normal text-slate-500">v3.1.0</span></span>
         </div>
         <nav aria-label="Navegación de cabecera" className="hidden lg:flex flex-1 min-w-0 items-center gap-0.5 overflow-x-auto">
           {SECCIONES.map(s=><button key={s.id} type="button" aria-label={s.titulo} aria-current={vista===s.id?'page':undefined} title={s.titulo} onClick={()=>elegir(s.id)}
