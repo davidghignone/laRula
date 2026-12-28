@@ -1,4 +1,4 @@
-export const TARJETAS = ['postUltimo','postVecinos','dorados','calientes','frios','historial'] as const;
+export const TARJETAS = ['postUltimo','postVecinos','dorados','calientes','frios','recurrencias','transicionesRepetidas','historial'] as const;
 export type TarjetaId = typeof TARJETAS[number];
 export type TarjetasPlegadas = Partial<Record<TarjetaId,boolean>>;
 export const PLEGADAS_KEY = 'larula_tarjetas_plegadas_v1';

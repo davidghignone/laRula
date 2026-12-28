@@ -11,6 +11,8 @@ import GraficoHistorial from './GraficoHistorial';
 import NavegacionLaRula, { Desplegable, Icono } from './NavegacionLaRula';
 import type { Seccion } from './navegacion';
 import { HistorialAdaptable, TarjetaPlegable, useTarjetasPlegadas } from './EstadisticasLaterales';
+import { RecurrenciasPanel, TransicionesRepetidasPanel } from './PatronesHistoricos';
+import { nombreExportacion } from './recurrencias';
 import type { TarjetaId } from './preferenciasEstadisticas';
 import { cargarColeccion, guardarColeccion, importarDatos, exportarColeccion, sesionActiva, seleccionarSesion, nuevaSesion, editarSesion, eliminarSesion, modificarHistorial, registrarCambio, anularCambioPendiente, observarRebote } from './sesiones';
 import type { TipoCambio, Rebote } from './sesiones';
@@ -230,7 +232,10 @@ export default function App() {
     inputRef.current?.focus();
   };
 
-  const invertirTodosLosSentidos = () => setEstado(prev => invertirSentidos(prev));
+  const invertirTodosLosSentidos = () => {
+    if (!window.confirm('¿Invertir todos los sentidos del historial de esta sesión? La próxima bola no cambia.')) return;
+    setEstado(prev => invertirSentidos(prev));
+  };
   const invertirSentidoPorSecuencia = (secuencia: number) =>
     setEstado(prev => invertirSentidos(prev, secuencia));
 
@@ -250,7 +255,7 @@ export default function App() {
     const url = URL.createObjectURL(blob);
     const enlace = document.createElement('a');
     enlace.href = url;
-    enlace.download = 'la-rula-sesiones.json';
+    enlace.download = nombreExportacion();
     document.body.appendChild(enlace);
     enlace.click();
     enlace.remove();
@@ -331,6 +336,7 @@ export default function App() {
             <button type="button" className={botonAccion} disabled={!ultimoConocido} onClick={()=>ejecutarAccion(()=>{setCorrigiendo(c=>!c);inputRef.current?.focus();})}>{corrigiendo?'Cancelar corrección':'Corregir último'}</button>
             <button type="button" className={botonAccion} disabled={!ultimoConocido} onClick={()=>ejecutarAccion(deshacerUltimo)}>Deshacer</button>
             <button type="button" className={botonAccion} onClick={()=>ejecutarAccion(registrarHueco)}>Tirada perdida</button>
+            <button type="button" className={botonAccion} disabled={historial.length===0} onClick={()=>ejecutarAccion(invertirTodosLosSentidos)}>Invertir sentidos del historial…</button>
             <div className="my-1 border-t border-slate-700"/>
             <button type="button" className={botonAccion} onClick={()=>ejecutarAccion(cargarIniciales)}>Cargar {NUMEROS_INICIALES.length}</button>
             <button type="button" className={botonAccion} onClick={()=>ejecutarAccion(()=>archivoRef.current?.click())}>Importar JSON</button>
@@ -347,10 +353,7 @@ export default function App() {
             className={`h-9 flex items-center gap-1 px-2 rounded-lg text-xs font-semibold border whitespace-nowrap ${sentidoProxima==='horario'?'bg-emerald-500/10 border-emerald-500/50 text-emerald-300':'bg-sky-500/10 border-sky-500/50 text-sky-300'}`}>
             <span className="hidden xl:inline text-[10px] font-normal opacity-80">Próxima</span><span>{sentidoProxima==='horario'?'↻ Horario':'↺ Antihorario'}</span>
           </button>
-          <button type="button" onClick={invertirTodosLosSentidos} disabled={historial.length===0} aria-label="Invertir todos los sentidos registrados" title="Invertir todo el historial sin cambiar la próxima bola"
-            className="h-9 px-2 rounded-lg border border-slate-700 bg-[#17212e] text-slate-300 hover:bg-slate-700 disabled:opacity-40 focus-visible:outline focus-visible:outline-amber-300">
-            <Icono id="invertir" className="w-4 h-4"/>
-          </button>
+
         </div>
       )}
       contexto={(
@@ -539,6 +542,14 @@ export default function App() {
           estadisticas={(
             <div className="p-2.5 flex flex-col gap-2 min-w-0 lg:h-full lg:min-h-0 lg:flex-1">
           <div className={`flex flex-col gap-2 min-w-0 shrink-0 ${plegadas.historial?'lg:overflow-auto lg:min-h-0 lg:shrink':'lg:max-h-[calc(50%_-_4px)] lg:overflow-y-auto'}`}>
+          <TarjetaPlegable id="recurrencias" titulo="Recurrencias históricas" plegada={!!plegadas.recurrencias} onAlternar={()=>alternarTarjeta('recurrencias')}
+            className="bg-gray-800/80 p-2 border-slate-600 shrink-0" claseTitulo="text-[10px] text-slate-200">
+            <RecurrenciasPanel estado={estado}/>
+          </TarjetaPlegable>
+          <TarjetaPlegable id="transicionesRepetidas" titulo="Transiciones repetidas (3+)" plegada={!!plegadas.transicionesRepetidas} onAlternar={()=>alternarTarjeta('transicionesRepetidas')}
+            className="bg-gray-800/80 p-2 border-slate-600 shrink-0" claseTitulo="text-[10px] text-slate-200">
+            <TransicionesRepetidasPanel estado={estado}/>
+          </TarjetaPlegable>
           <TarjetaPlegable id="postUltimo" titulo={`Post-${analisis.ultimo ?? '-'} (${sentidoProxima})`} plegada={!!plegadas.postUltimo} onAlternar={()=>alternarTarjeta('postUltimo')}
             className="bg-gray-800/80 p-2 border-green-500/40 shrink-0" claseTitulo="text-[10px] text-green-400"
             extra={<span className="text-[9px] text-gray-400 shrink-0" title="Cantidad de transiciones válidas observadas; 2+ = chillón">n = {muestraPostUltimo}</span>}>

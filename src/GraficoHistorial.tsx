@@ -3,6 +3,9 @@ import type { MouseEvent } from 'react';
 import type { EstadoHistorial, Tirada } from './historial';
 import { construirSerie, fraccionX, secuenciaEnFraccion } from './serieHistorica';
 import type { VentanaGrafico } from './serieHistorica';
+import MapaRecurrencias from './MapaRecurrenciasPanel';
+import { cargarVistaHistorial, VISTA_HISTORIAL_KEY } from './mapaRecurrencias';
+import type { VistaHistorial } from './mapaRecurrencias';
 
 interface Props {
   estado:EstadoHistorial;
@@ -11,6 +14,8 @@ interface Props {
   onMarcar:(numero:number)=>void;
 }
 export default function GraficoHistorial({estado,numeroActivo,onHover,onMarcar}:Props){
+  const [vista,setVista]=useState<VistaHistorial>(()=>cargarVistaHistorial(k=>window.localStorage.getItem(k)));
+  useEffect(()=>{try{window.localStorage.setItem(VISTA_HISTORIAL_KEY,vista);}catch{/* preferencia opcional */}},[vista]);
   const [ventana,setVentana]=useState<VentanaGrafico>('todo');
   const [dimension,setDimension]=useState({w:640,h:120});
   const [hover,setHover]=useState<Tirada|null>(null);
@@ -42,18 +47,29 @@ export default function GraficoHistorial({estado,numeroActivo,onHover,onMarcar}:
   const etiquetas=h>=110?[0,9,18,27,36]:[0,18,36];
   return <div className="flex flex-col flex-1 min-w-0 min-h-0 px-2 pb-1">
     <div className="shrink-0 flex items-center gap-2 text-[10px] text-gray-400 py-0.5 flex-wrap">
+      <div className="inline-flex rounded border border-gray-700 overflow-hidden" role="group" aria-label="Vista del historial">
+        <button type="button" aria-pressed={vista==='mapa'} onClick={()=>{limpiar();setVista('mapa');}} className={`px-1.5 py-0.5 ${vista==='mapa'?'bg-sky-900 text-sky-100':'bg-gray-800 text-gray-300'}`}>Mapa</button>
+        <button type="button" aria-pressed={vista==='lineas'} onClick={()=>{limpiar();setVista('lineas');}} className={`px-1.5 py-0.5 ${vista==='lineas'?'bg-sky-900 text-sky-100':'bg-gray-800 text-gray-300'}`}>Líneas</button>
+      </div>
       <label className="flex items-center gap-1">Historial
         <select aria-label="Ventana del gráfico" value={ventana} onChange={e=>{limpiar();setVentana(e.target.value==='todo'?'todo':Number(e.target.value) as VentanaGrafico);}}
           className="bg-gray-800 text-gray-200 border border-gray-700 rounded px-1 py-0.5">
           <option value="50">Últimas 50</option><option value="100">Últimas 100</option><option value="200">Últimas 200</option><option value="todo">Todo</option>
         </select>
       </label>
-      <span className="text-sky-300">1–18</span><span className="text-violet-300">19–36</span><span className="text-emerald-400">0 aparte</span>
-      {serie.faltantes>0&&<span className="text-amber-300 tabular-nums" title="Posiciones sin resultado registrado: no se conectan mediante una línea.">⚠ {serie.faltantes} sin resultado</span>}
+      {vista==='mapa'?<>
+        <span className="text-sky-400">■ 1</span><span className="text-cyan-300">■ 2</span><span className="text-slate-50">■ 3+ apariciones/col.</span>
+        <label className="flex items-center gap-1">Marcar <select aria-label="Número para marcar" value={numeroActivo??''}
+          className="bg-gray-800 text-gray-200 border border-gray-700 rounded px-1 py-0.5" onChange={e=>{if(e.target.value!=='')onMarcar(Number(e.target.value));else if(numeroActivo!==null)onMarcar(numeroActivo);}}>
+          <option value="">Ninguno</option>{Array.from({length:37},(_,n)=><option key={n} value={n}>{n}</option>)}
+        </select></label>
+      </>:<><span className="text-sky-300">1–18</span><span className="text-violet-300">19–36</span><span className="text-emerald-400">0 aparte</span></>}
+      {serie.faltantes>0&&<span className="text-amber-300 tabular-nums" title="Posiciones sin resultado registrado: las zonas ámbar no son resultados.">⚠ {serie.faltantes} sin resultado</span>}
       <span className="ml-auto tabular-nums">{detalle?`Tirada #${detalle.secuencia+1}: ${detalle.numero}`:numeroActivo!==null?`Marcado: ${numeroActivo}`:`${serie.puntos.length} resultados`}</span>
     </div>
     <div ref={contenedor} className="relative flex-1 min-h-[65px] min-w-0">
-      {!serie.puntos.length?<div className="absolute inset-0 flex items-center justify-center text-xs text-gray-500">{serie.faltantes?`${serie.faltantes} posiciones sin resultado registrado en esta ventana.`:'Sin resultados registrados en esta ventana.'}</div>:
+      {vista==='mapa'?<MapaRecurrencias serie={serie} ancho={w} alto={h} numeroActivo={numeroActivo} onMarcar={onMarcar}/>:
+      !serie.puntos.length?<div className="absolute inset-0 flex items-center justify-center text-xs text-gray-500">{serie.faltantes?`${serie.faltantes} posiciones sin resultado registrado en esta ventana.`:'Sin resultados registrados en esta ventana.'}</div>:
       <svg viewBox={`0 0 ${w} ${h}`} className="block w-full h-full absolute inset-0" role="img" aria-label="Gráfico histórico de resultados de ruleta, de más antiguo a más reciente"
         onMouseMove={e=>{const p=obtenerPunto(e);setHover(p);onHover(p?.numero??null);}}
         onMouseLeave={limpiar} onClick={e=>{const p=obtenerPunto(e);if(p)onMarcar(p.numero);}}>

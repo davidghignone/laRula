@@ -14,7 +14,7 @@ test('plegar y desplegar tarjetas son operaciones independientes e inmutables',(
  assert.deepEqual(b,{dorados:true,historial:true});
  assert.deepEqual(alternarPlegada(b,'dorados'),{historial:true});
 });
-test('se pueden guardar las seis tarjetas plegadas y restaurarlas individualmente',()=>{
+test('se pueden guardar las ocho tarjetas plegadas y restaurarlas individualmente',()=>{
  const p=TARJETAS.reduce((prev,id)=>alternarPlegada(prev,id),{});
  const restaurado=cargarPlegadas(k=>{assert.equal(k,PLEGADAS_KEY);return JSON.stringify(p);});
  assert.deepEqual(restaurado,p);
