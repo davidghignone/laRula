@@ -1,9 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {SECCIONES,LATERAL_KEY,cargarLateral} from '../src/navegacion';
-test('los tres menús comparten las seis secciones sin duplicados',()=>{
- assert.deepEqual(SECCIONES.map(s=>s.id),['cilindro','estadisticas','transiciones','backtesting','montecarlo','sesiones']);
- assert.equal(new Set(SECCIONES.map(s=>s.id)).size,6);
+test('los tres menús comparten las siete secciones sin duplicados',()=>{
+ assert.deepEqual(SECCIONES.map(s=>s.id),['cilindro','estadisticas','transiciones','backtesting','montecarlo','motor','sesiones']);
+ assert.equal(new Set(SECCIONES.map(s=>s.id)).size,7);
  assert.ok(SECCIONES.every(s=>s.titulo&&s.corto));
 });
 test('barra lateral plegada por defecto y lectura de preferencia robusta',()=>{

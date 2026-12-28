@@ -4,6 +4,7 @@ export const SECCIONES = [
   {id:'transiciones',titulo:'Transiciones',corto:'Transic.'},
   {id:'backtesting',titulo:'Backtesting',corto:'Backtest'},
   {id:'montecarlo',titulo:'Monte Carlo',corto:'Monte C.'},
+  {id:'motor',titulo:'Motor estadístico',corto:'Motor'},
   {id:'sesiones',titulo:'Sesiones',corto:'Sesiones'},
 ] as const;
 export type Seccion = typeof SECCIONES[number]['id'];

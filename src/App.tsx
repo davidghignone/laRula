@@ -3,6 +3,8 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { NUMEROS_INICIALES, ROULETTE_WHEEL } from './ruletaDatos';
 import { analizar } from './analisis';
 import Laboratorio from './Laboratorio';
+import MotorEstadisticoPanel from './MotorEstadisticoPanel';
+import {MotorCompacto} from './MotorIntegradoPanel';
 import Backtesting from './BacktestingPanel';
 import MonteCarloPanel from './MonteCarloPanel';
 import SesionesPanel, { BarraContexto } from './SesionesPanel';
@@ -382,12 +384,14 @@ export default function App() {
       </div>
 
       {vista === 'backtesting' && <Backtesting estado={estado} />}
+      {vista === 'motor' && <MotorEstadisticoPanel key={sesion.id} estado={estado} sesionId={sesion.id} />}
       {vista === 'montecarlo' && <MonteCarloPanel estado={estado} />}
       {vista === 'sesiones' && <SesionesPanel key={sesion.id} coleccion={coleccion} onSeleccionar={cambiarSesion} onNueva={crearSesion}
         onEditar={(n,m)=>setColeccion(prev=>editarSesion(prev,n,m))} onEliminar={quitarSesion} onRebote={registrarRebote} />}
 
       {/* Área principal redimensionable: los tres contenidos conservan su lógica. */}
       <div className={vista === 'cilindro' ? 'flex flex-col flex-1 min-h-0 min-w-0' : 'hidden'}>
+        {vista==='cilindro'&&<MotorCompacto key={sesion.id} estado={estado} sesionId={sesion.id} onAbrir={()=>{setVista('motor');setNumeroHover(null);cerrarMenu();}}/>}
         <PanelesRedimensionables
           grafico={<GraficoHistorial key={sesion.id} estado={estado} numeroActivo={numeroActivo} onHover={setNumeroHover} onMarcar={toggleMarcarNumero} />}
           cilindro={(
